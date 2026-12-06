@@ -1,5 +1,7 @@
 # QMD Enhanced (`qmde`)
 
+English | [简体中文](README.zh-CN.md)
+
 **On-device hybrid search for markdown notes, docs, and AI agent knowledge bases — rebuilt around measurable retrieval quality.**
 
 > **Independent enhanced distribution evolved from [tobi/qmd](https://github.com/tobi/qmd).**
