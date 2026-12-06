@@ -24,12 +24,10 @@ import {
   countActiveDocuments,
   countContentVectors,
   getLatestDocumentModifiedAt,
-  findDocumentRef,
   getDocumentHash,
   getDocumentContent,
   countDocumentsInCollection,
   listDocumentsWithMeta,
-  sampleEmbeddedChunks,
   getSqliteVersion,
   getVecVersion,
   getEmbeddingFingerprintGroups,
@@ -131,39 +129,6 @@ describe("getLatestDocumentModifiedAt", () => {
   });
 });
 
-describe("findDocumentRef", () => {
-  test("resolves a qmd:// virtual path by exact collection+path", async () => {
-    await seedDoc("c1", "a/b.md", { body: "hello body" });
-    const ref = findDocumentRef(db, "qmd://c1/a/b.md");
-    expect(ref).not.toBeNull();
-    expect(ref?.collection).toBe("c1");
-    expect(ref?.path).toBe("a/b.md");
-    expect(ref?.virtual_path).toBe("qmd://c1/a/b.md");
-    expect(ref?.body_length).toBe("hello body".length);
-  });
-
-  test("resolves a bare path by exact match", async () => {
-    await seedDoc("c1", "a/b.md");
-    expect(findDocumentRef(db, "a/b.md")?.path).toBe("a/b.md");
-  });
-
-  test("falls back to suffix match when there is no exact path", async () => {
-    await seedDoc("c1", "a/b.md");
-    expect(findDocumentRef(db, "b.md")?.path).toBe("a/b.md");
-  });
-
-  test("returns null when nothing matches", async () => {
-    await seedDoc("c1", "a/b.md");
-    expect(findDocumentRef(db, "nope.md")).toBeNull();
-  });
-
-  test("excludes inactive documents", async () => {
-    await seedDoc("c1", "a/b.md", { active: 0 });
-    expect(findDocumentRef(db, "a/b.md")).toBeNull();
-    expect(findDocumentRef(db, "qmd://c1/a/b.md")).toBeNull();
-  });
-});
-
 describe("getDocumentHash", () => {
   test("returns the content hash for an active doc, null otherwise", async () => {
     const hash = await seedDoc("c1", "a.md");
@@ -216,24 +181,6 @@ describe("listDocumentsWithMeta", () => {
     await seedDoc("c1", "top.md");
     const rows = listDocumentsWithMeta(db, "c1", "sub/");
     expect(rows.map(r => r.path)).toEqual(["sub/x.md", "sub/y.md"]);
-  });
-});
-
-describe("sampleEmbeddedChunks", () => {
-  test("samples embedded chunks for a model+fingerprint, joined to active doc", async () => {
-    const hash = await seedDoc("c1", "a.md", { body: "hello world body" });
-    store.ensureVecTable(3);
-    insertEmbedding(db, hash, 0, 0, new Float32Array([1, 2, 3]), "m1", new Date().toISOString(), 1, "fp1");
-
-    const rows = sampleEmbeddedChunks(db, "m1", "fp1", 5);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.hash).toBe(hash);
-    expect(rows[0]?.seq).toBe(0);
-    expect(rows[0]?.body).toBe("hello world body");
-    expect(rows[0]?.path).toBe("a.md");
-
-    // A different fingerprint matches nothing.
-    expect(sampleEmbeddedChunks(db, "m1", "other", 5)).toHaveLength(0);
   });
 });
 

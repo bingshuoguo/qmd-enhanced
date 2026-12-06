@@ -4117,68 +4117,6 @@ export function getLatestDocumentModifiedAt(db: Database): string | null {
 }
 
 /**
- * Resolve a single document reference from the CLI multi-get comma-list syntax:
- * a qmd:// virtual path (exact collection+path), else an exact path, else a
- * path suffix. Verbatim relocation of the three inline lookups that used to
- * live in qmd.ts's multiGet. Returns null when nothing matches.
- *
- * NOTE: deliberately distinct from findDocuments() — that resolves glob/comma
- * patterns into full result sets (optionally with bodies); this resolves one
- * name to its {collection,path,hash,length} ref WITHOUT the body. See spec §8.3.
- */
-export function findDocumentRef(
-  db: Database,
-  name: string
-): { virtual_path: string; body_length: number; collection: string; path: string } | null {
-  type DocRef = { virtual_path: string; body_length: number; collection: string; path: string };
-
-  if (isVirtualPath(name)) {
-    const parsed = parseVirtualPath(name);
-    if (!parsed) return null;
-    return (db.prepare(`
-      SELECT
-        'qmd://' || d.collection || '/' || d.path as virtual_path,
-        LENGTH(content.doc) as body_length,
-        d.collection,
-        d.path
-      FROM documents d
-      JOIN content ON content.hash = d.hash
-      WHERE d.collection = ? AND d.path = ? AND d.active = 1
-    `).get(parsed.collectionName, parsed.path) as DocRef | undefined) ?? null;
-  }
-
-  // Try exact match on path
-  let doc = (db.prepare(`
-    SELECT
-      'qmd://' || d.collection || '/' || d.path as virtual_path,
-      LENGTH(content.doc) as body_length,
-      d.collection,
-      d.path
-    FROM documents d
-    JOIN content ON content.hash = d.hash
-    WHERE d.path = ? AND d.active = 1
-    LIMIT 1
-  `).get(name) as DocRef | undefined) ?? null;
-
-  // Try suffix match
-  if (!doc) {
-    doc = (db.prepare(`
-      SELECT
-        'qmd://' || d.collection || '/' || d.path as virtual_path,
-        LENGTH(content.doc) as body_length,
-        d.collection,
-        d.path
-      FROM documents d
-      JOIN content ON content.hash = d.hash
-      WHERE d.path LIKE ? AND d.active = 1
-      LIMIT 1
-    `).get(`%${name}`) as DocRef | undefined) ?? null;
-  }
-
-  return doc;
-}
-
-/**
  * SELECT d.hash FROM documents WHERE collection+path AND active=1.
  * Source of a document's docid (first 6 hash chars). Distinct from
  * findDocuments(): returns only the hash, no body. See spec §8.3.
@@ -4213,8 +4151,9 @@ export function countDocumentsInCollection(db: Database, collection: string): nu
 
 /**
  * List active documents in a collection with title/mtime/size, ordered by path.
- * Optional pathPrefix restricts to paths under it (LIKE prefix%). Verbatim
- * relocation of qmd.ts's listFiles query (both variants).
+ * Optional pathPrefix restricts to paths under it, matched literally (LIKE
+ * wildcards in the prefix are escaped). Verbatim relocation of qmd.ts's
+ * listFiles query (both variants).
  */
 export function listDocumentsWithMeta(
   db: Database,
@@ -4227,9 +4166,9 @@ export function listDocumentsWithMeta(
       SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
       FROM documents d
       JOIN content ct ON d.hash = ct.hash
-      WHERE d.collection = ? AND d.path LIKE ? AND d.active = 1
+      WHERE d.collection = ? AND d.path LIKE ? ESCAPE '#' AND d.active = 1
       ORDER BY d.path
-    `).all(collection, `${pathPrefix}%`) as Row[];
+    `).all(collection, `${escapeLikePattern(pathPrefix)}%`) as Row[];
   }
   return db.prepare(`
     SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
@@ -4238,29 +4177,6 @@ export function listDocumentsWithMeta(
     WHERE d.collection = ? AND d.active = 1
     ORDER BY d.path
   `).all(collection) as Row[];
-}
-
-/**
- * Sample up to `limit` embedded chunks for a model+fingerprint, joined to their
- * active document path + content. Verbatim relocation of the doctor's vector
- * sampling query.
- */
-export function sampleEmbeddedChunks(
-  db: Database,
-  model: string,
-  fingerprint: string,
-  limit: number
-): { hash: string; seq: number; body: string; path: string }[] {
-  return db.prepare(`
-    SELECT cv.hash, cv.seq, c.doc AS body, MIN(d.path) AS path
-    FROM content_vectors cv
-    JOIN documents d ON d.hash = cv.hash AND d.active = 1
-    JOIN content c ON c.hash = cv.hash
-    WHERE cv.model = ? AND cv.embed_fingerprint = ?
-    GROUP BY cv.hash, cv.seq, c.doc
-    ORDER BY random()
-    LIMIT ?
-  `).all(model, fingerprint, limit) as { hash: string; seq: number; body: string; path: string }[];
 }
 
 /** SELECT sqlite_version() — kept separate from getVecVersion so a failure in

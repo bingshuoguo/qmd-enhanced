@@ -33,6 +33,9 @@
   getting a disposed object. A session past its `maxDuration` releases its
   lease; an operation still running through the session keeps blocking idle
   unload until it returns.
+- `qmd ls`, `qmd status`, `qmd multi-get`, `qmd doctor` and `qmd collection
+  list` run their SQL through store helpers again (no inline SQL under
+  `src/cli/`). Output is unchanged.
 - `qmd doctor` selects vector sample identities before loading document bodies,
   avoiding excessive SQLite memory use on large indexes with duplicate paths.
   #978 (thanks @naveenspark)

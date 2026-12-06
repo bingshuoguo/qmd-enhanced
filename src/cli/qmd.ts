@@ -1,5 +1,5 @@
 import { isBun, openDatabase } from "../db.js";
-import type { Database, SQLiteValue } from "../db.js";
+import type { Database } from "../db.js";
 import fastGlob from "fast-glob";
 import { spawn as nodeSpawn } from "child_process";
 import { isQmdMcpPid, mcpDaemonStateFiles } from "./mcp-pid.js";
@@ -66,7 +66,17 @@ import {
   getCollectionsWithoutContext,
   getTopLevelPathsWithoutContext,
   handelize,
-  escapeLikePattern,
+  invalidateConfigCache,
+  countActiveDocuments,
+  countContentVectors,
+  getLatestDocumentModifiedAt,
+  getDocumentHash,
+  getDocumentContent,
+  countDocumentsInCollection,
+  listDocumentsWithMeta,
+  getSqliteVersion,
+  getVecVersion,
+  getEmbeddingFingerprintGroups,
   hybridQuery,
   vectorSearchQuery,
   structuredSearch,
@@ -204,7 +214,7 @@ function resyncConfig(): void {
   try {
     const config = loadConfig();
     // Clear config hash to force re-sync
-    s.db.prepare(`DELETE FROM store_config WHERE key = 'config_hash'`).run();
+    invalidateConfigCache(s.db);
     syncConfigToDb(s.db, config);
   } catch {
     // Config may not exist — that's fine
@@ -547,13 +557,13 @@ async function showStatus(): Promise<void> {
   const collections = listCollections(db);
 
   // Overall stats
-  const totalDocs = db.prepare(`SELECT COUNT(*) as count FROM documents WHERE active = 1`).get() as { count: number };
-  const vectorCount = db.prepare(`SELECT COUNT(*) as count FROM content_vectors`).get() as { count: number };
+  const totalDocs = countActiveDocuments(db);
+  const vectorCount = countContentVectors(db);
   const statusEmbedModel = resolveEmbedModelForCli();
   const needsEmbedding = getHashesNeedingEmbedding(db, undefined, statusEmbedModel);
 
   // Most recent update across all collections
-  const mostRecent = db.prepare(`SELECT MAX(modified_at) as latest FROM documents WHERE active = 1`).get() as { latest: string | null };
+  const mostRecent = getLatestDocumentModifiedAt(db);
 
   console.log(`${c.bold}QMD Status${c.reset}\n`);
   console.log(`Index: ${dbPath}`);
@@ -575,10 +585,10 @@ async function showStatus(): Promise<void> {
   const orphanedVectors = countOrphanedVectors(db);
 
   console.log(`${c.bold}Documents${c.reset}`);
-  console.log(`  Total:    ${totalDocs.count} files indexed`);
-  console.log(`  Vectors:  ${vectorCount.count} embedded`);
+  console.log(`  Total:    ${totalDocs} files indexed`);
+  console.log(`  Vectors:  ${vectorCount} embedded`);
   if (orphanedVectors > 0) {
-    const pct = vectorCount.count > 0 ? Math.round((orphanedVectors / vectorCount.count) * 100) : 0;
+    const pct = vectorCount > 0 ? Math.round((orphanedVectors / vectorCount) * 100) : 0;
     console.log(`  ${c.yellow}Orphaned: ${orphanedVectors} embedding chunks (${pct}%)${c.reset} — run 'qmd cleanup'`);
   }
   if (needsEmbedding > 0) {
@@ -592,8 +602,8 @@ async function showStatus(): Promise<void> {
   if (pendingMetadata > 0) {
     console.log(`  ${c.yellow}Metadata: ${pendingMetadata} need extraction${c.reset} (run 'qmd update'; excluded from --filter searches)`);
   }
-  if (mostRecent.latest) {
-    const lastUpdate = new Date(mostRecent.latest);
+  if (mostRecent) {
+    const lastUpdate = new Date(mostRecent);
     console.log(`  Updated:  ${formatTimeAgo(lastUpdate)}`);
   }
 
@@ -1453,12 +1463,8 @@ function multiGet(pattern: string, maxLines?: number, maxBytes: number = DEFAULT
     const context = collection && path ? getContextForPath(db, collection, path) : null;
 
     // Resolve docid (first 6 chars of content hash) so every entry can be cited.
-    const docidRow = collection && path ? db.prepare(`
-      SELECT d.hash as hash
-      FROM documents d
-      WHERE d.collection = ? AND d.path = ? AND d.active = 1
-    `).get(collection, path) as { hash: string } | null : null;
-    const docid = docidRow?.hash ? docidRow.hash.slice(0, 6) : undefined;
+    const docHash = collection && path ? getDocumentHash(db, collection, path) : null;
+    const docid = docHash ? docHash.slice(0, 6) : undefined;
 
     // --full-path: resolve the on-disk path when it exists (else fall back).
     // Display as ./-prefixed relative path when under $PWD; absolute realpath
@@ -1488,12 +1494,7 @@ function multiGet(pattern: string, maxLines?: number, maxBytes: number = DEFAULT
     // Fetch document content using collection and path
     if (!collection || !path) continue;
 
-    const doc = db.prepare(`
-      SELECT content.doc as body, d.title
-      FROM documents d
-      JOIN content ON content.hash = d.hash
-      WHERE d.collection = ? AND d.path = ? AND d.active = 1
-    `).get(collection, path) as { body: string; title: string } | null;
+    const doc = getDocumentContent(db, collection, path);
 
     if (!doc) continue;
 
@@ -1644,18 +1645,10 @@ function listFiles(pathArg?: string): void {
     }
 
     // Get file counts from database for each collection
-    const collections = yamlCollections.map(coll => {
-      const stats = db.prepare(`
-        SELECT COUNT(*) as file_count
-        FROM documents d
-        WHERE d.collection = ? AND d.active = 1
-      `).get(coll.name) as { file_count: number } | null;
-
-      return {
-        name: coll.name,
-        file_count: stats?.file_count || 0
-      };
-    });
+    const collections = yamlCollections.map(coll => ({
+      name: coll.name,
+      file_count: countDocumentsInCollection(db, coll.name),
+    }));
 
     console.log(`${c.bold}Collections:${c.reset}\n`);
     for (const coll of collections) {
@@ -1736,33 +1729,8 @@ function listFiles(pathArg?: string): void {
     process.exit(1);
   }
 
-  // List files in the collection with size and modification time
-  let query: string;
-  let params: SQLiteValue[];
-
-  if (pathPrefix) {
-    // List files under a specific path
-    query = `
-      SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
-      FROM documents d
-      JOIN content ct ON d.hash = ct.hash
-      WHERE d.collection = ? AND d.path LIKE ? ESCAPE '#' AND d.active = 1
-      ORDER BY d.path
-    `;
-    params = [coll.name, `${escapeLikePattern(pathPrefix)}%`];
-  } else {
-    // List all files in the collection
-    query = `
-      SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
-      FROM documents d
-      JOIN content ct ON d.hash = ct.hash
-      WHERE d.collection = ? AND d.active = 1
-      ORDER BY d.path
-    `;
-    params = [coll.name];
-  }
-
-  const files = db.prepare(query).all(...params) as { path: string; title: string; modified_at: string; size: number }[];
+  // List files in the collection (optionally under a path prefix) with size and modification time
+  const files = listDocumentsWithMeta(db, coll.name, pathPrefix || undefined);
 
   if (files.length === 0) {
     if (pathPrefix) {
@@ -4250,7 +4218,7 @@ function checkModelCache(activeModels: { embed: string; generate: string; rerank
 }
 
 export async function checkEmbeddingVectorSamples(db: Database, model: string, fingerprint: string, sampleSize: number = 3): Promise<DoctorVectorSampleResult> {
-  const activeDocs = (db.prepare(`SELECT COUNT(*) AS count FROM documents WHERE active = 1`).get() as { count: number }).count;
+  const activeDocs = countActiveDocuments(db);
   if (activeDocs === 0) {
     return { ok: true, details: "no active documents indexed" };
   }
@@ -4459,8 +4427,7 @@ async function showDoctor(): Promise<void> {
   console.log(`Runtime: ${isBun ? "bun:sqlite" : "better-sqlite3"}`);
 
   try {
-    const row = db.prepare(`SELECT sqlite_version() AS version`).get() as { version: string };
-    doctorCheck("SQLite runtime", true, row.version);
+    doctorCheck("SQLite runtime", true, getSqliteVersion(db));
   } catch (error) {
     doctorCheck("SQLite runtime", false, error instanceof Error ? error.message : String(error));
   }
@@ -4469,8 +4436,7 @@ async function showDoctor(): Promise<void> {
   doctorCheck("better-sqlite3 package", true, String(betterSqliteVersion));
 
   try {
-    const row = db.prepare(`SELECT vec_version() AS version`).get() as { version: string };
-    doctorCheck("sqlite-vec", true, row.version);
+    doctorCheck("sqlite-vec", true, getVecVersion(db));
   } catch (error) {
     doctorCheck("sqlite-vec", false, error instanceof Error ? error.message : String(error));
   }
@@ -4503,12 +4469,7 @@ async function showDoctor(): Promise<void> {
   }
 
   try {
-    const rows = db.prepare(`
-      SELECT model, embed_fingerprint AS fingerprint, COUNT(DISTINCT hash) AS docs, COUNT(*) AS chunks
-      FROM content_vectors
-      GROUP BY model, embed_fingerprint
-      ORDER BY chunks DESC, model, embed_fingerprint
-    `).all() as { model: string; fingerprint: string; docs: number; chunks: number }[];
+    const rows = getEmbeddingFingerprintGroups(db);
     const uniqueFingerprints = new Set(rows.map(row => row.fingerprint));
     const offCurrent = rows.filter(row => row.model === embedModel && row.fingerprint !== fingerprint);
     const ok = rows.length === 0 || (uniqueFingerprints.size === 1 && rows[0]?.fingerprint === fingerprint && offCurrent.length === 0);
