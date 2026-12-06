@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 Initial public release of **QMD Enhanced (`@bingshuoguo/qmde`)**, an independent enhanced distribution evolved from [tobi/qmd](https://github.com/tobi/qmd) (`v2.8.3` / `v2.9.0` lineage). `@bingshuoguo/qmde` publishes under its own `0.x` version line and CLI binary (`qmde`) so it coexists cleanly with upstream `qmd` while remaining 100% compatible with existing `~/.config/qmd` and `~/.cache/qmd` indexes.
 
 ### Highlights vs Upstream `tobi/qmd`
