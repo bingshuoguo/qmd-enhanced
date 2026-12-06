@@ -1,5 +1,9 @@
 # QMD Enhanced (`qmde`)
 
+[![npm version](https://img.shields.io/npm/v/%40bingshuoguo%2Fqmde)](https://www.npmjs.com/package/@bingshuoguo/qmde)
+[![node](https://img.shields.io/node/v/%40bingshuoguo%2Fqmde)](https://nodejs.org/)
+[![license](https://img.shields.io/github/license/bingshuoguo/qmd-enhanced)](https://github.com/bingshuoguo/qmd-enhanced/blob/main/LICENSE)
+
 English | [简体中文](https://github.com/bingshuoguo/qmd-enhanced/blob/main/README.zh-CN.md)
 
 **On-device hybrid search for markdown notes, docs, and AI agent knowledge bases — rebuilt around measurable retrieval quality.**
@@ -101,6 +105,10 @@ bun install -g @bingshuoguo/qmde
 # Or run without installing
 npx @bingshuoguo/qmde --help
 bunx @bingshuoguo/qmde --help
+
+# Upgrade to latest
+npm install -g @bingshuoguo/qmde@latest
+# or: bun install -g @bingshuoguo/qmde@latest
 ```
 
 ```sh
@@ -177,6 +185,19 @@ claude plugin install qmd-enhanced@qmd-enhanced
     "qmde": {
       "command": "qmde",
       "args": ["mcp"]
+    }
+  }
+}
+```
+
+Or run via `npx` without a global install:
+
+```json
+{
+  "mcpServers": {
+    "qmde": {
+      "command": "npx",
+      "args": ["-y", "@bingshuoguo/qmde", "mcp"]
     }
   }
 }

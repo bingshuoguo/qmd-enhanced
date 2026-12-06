@@ -1,5 +1,9 @@
 # QMD Enhanced (`qmde`)
 
+[![npm version](https://img.shields.io/npm/v/%40bingshuoguo%2Fqmde)](https://www.npmjs.com/package/@bingshuoguo/qmde)
+[![node](https://img.shields.io/node/v/%40bingshuoguo%2Fqmde)](https://nodejs.org/)
+[![license](https://img.shields.io/github/license/bingshuoguo/qmd-enhanced)](https://github.com/bingshuoguo/qmd-enhanced/blob/main/LICENSE)
+
 [English](https://github.com/bingshuoguo/qmd-enhanced/blob/main/README.md) | 简体中文
 
 **面向 Markdown 笔记、文档和 AI Agent 知识库的本地混合检索引擎——围绕可量化的检索质量重新构建。**
@@ -101,6 +105,10 @@ bun install -g @bingshuoguo/qmde
 # 也可以不安装直接运行
 npx @bingshuoguo/qmde --help
 bunx @bingshuoguo/qmde --help
+
+# 升级到最新版本
+npm install -g @bingshuoguo/qmde@latest
+# 或：bun install -g @bingshuoguo/qmde@latest
 ```
 
 ```sh
@@ -177,6 +185,19 @@ claude plugin install qmd-enhanced@qmd-enhanced
     "qmde": {
       "command": "qmde",
       "args": ["mcp"]
+    }
+  }
+}
+```
+
+或免全局安装，直接通过 `npx` 启动：
+
+```json
+{
+  "mcpServers": {
+    "qmde": {
+      "command": "npx",
+      "args": ["-y", "@bingshuoguo/qmde", "mcp"]
     }
   }
 }
