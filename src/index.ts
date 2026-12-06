@@ -68,6 +68,7 @@ import {
 } from "./store.js";
 import {
   LlamaCpp,
+  withLLMSessionForLlm,
 } from "./llm.js";
 import type {
   DocumentMetadata,
@@ -501,10 +502,26 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       // strict validation used by CLI, MCP, and HTTP before compiling SQL.
       const filter = opts.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
 
-      if (opts.queries) {
-        // Pre-expanded queries — use structuredSearch
-        return structuredSearch(internal, opts.queries, {
-          collections: collections.length > 0 ? collections : undefined,
+      // Hold a session lease so the idle timer cannot unload models mid-search.
+      return withLLMSessionForLlm(llm, async () => {
+        if (opts.queries) {
+          // Pre-expanded queries — use structuredSearch
+          return structuredSearch(internal, opts.queries, {
+            collections: collections.length > 0 ? collections : undefined,
+            filter,
+            limit: opts.limit,
+            minScore: opts.minScore,
+            explain: opts.explain,
+            intent: opts.intent,
+            candidateLimit: opts.candidateLimit,
+            skipRerank,
+            chunkStrategy: opts.chunkStrategy,
+          });
+        }
+
+        // Simple query string — use hybridQuery (expand + search + rerank)
+        return hybridQuery(internal, opts.query!, {
+          collection: collections.length > 0 ? collections : undefined,
           filter,
           limit: opts.limit,
           minScore: opts.minScore,
@@ -514,20 +531,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
           skipRerank,
           chunkStrategy: opts.chunkStrategy,
         });
-      }
-
-      // Simple query string — use hybridQuery (expand + search + rerank)
-      return hybridQuery(internal, opts.query!, {
-        collection: collections.length > 0 ? collections : undefined,
-        filter,
-        limit: opts.limit,
-        minScore: opts.minScore,
-        explain: opts.explain,
-        intent: opts.intent,
-        candidateLimit: opts.candidateLimit,
-        skipRerank,
-        chunkStrategy: opts.chunkStrategy,
-      });
+      }, { name: "sdkSearch" });
     },
     searchLex: async (q, opts) => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
@@ -535,9 +539,13 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     },
     searchVector: async (q, opts) => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
-      return internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, undefined, undefined, filter);
+      return withLLMSessionForLlm(
+        llm,
+        () => internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, undefined, undefined, filter),
+        { name: "sdkSearchVector" },
+      );
     },
-    expandQuery: async (q) => internal.expandQuery(q),
+    expandQuery: async (q) => withLLMSessionForLlm(llm, () => internal.expandQuery(q), { name: "sdkExpandQuery" }),
     get: async (pathOrDocid, opts) => internal.findDocument(pathOrDocid, opts),
     getDocumentBody: async (pathOrDocid, opts) => {
       const result = internal.findDocument(pathOrDocid, { includeBody: false });

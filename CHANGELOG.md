@@ -21,6 +21,14 @@
 
 ### Fixed
 
+- Session leases are tracked per `LlamaCpp` instance, so a store's idle timer
+  no longer unloads models during `store.embed()` or `qmd embed`. SDK
+  `search`, `searchVector`, and `expandQuery` hold a lease too. Idle unload
+  waits for in-flight model/context loads and detaches contexts and models
+  before disposing them, so a concurrent call loads fresh ones instead of
+  getting a disposed object. A session past its `maxDuration` releases its
+  lease; an operation still running through the session keeps blocking idle
+  unload until it returns.
 - `qmd doctor` selects vector sample identities before loading document bodies,
   avoiding excessive SQLite memory use on large indexes with duplicate paths.
   #978 (thanks @naveenspark)
