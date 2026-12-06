@@ -1046,6 +1046,26 @@ export type HttpServerHandle = {
   stop: () => Promise<void>;
 };
 
+// Request bodies are buffered in memory before parsing, so cap them. Normal
+// /mcp, /query and /metadata bodies are a few KB.
+const DEFAULT_HTTP_MAX_BODY_BYTES = 1024 * 1024;
+
+class PayloadTooLargeError extends Error {
+  constructor(limit: number) {
+    super(`Request body exceeds ${limit} bytes`);
+    this.name = "PayloadTooLargeError";
+  }
+}
+
+function resolveHttpMaxBodyBytes(): number {
+  const raw = process.env.QMD_HTTP_MAX_BODY_BYTES;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_HTTP_MAX_BODY_BYTES;
+  const value = Number(raw);
+  if (Number.isSafeInteger(value) && value > 0) return value;
+  console.warn(`QMD_HTTP_MAX_BODY_BYTES="${raw}" is not a positive integer; using ${DEFAULT_HTTP_MAX_BODY_BYTES}.`);
+  return DEFAULT_HTTP_MAX_BODY_BYTES;
+}
+
 /**
  * Start MCP server over Streamable HTTP (JSON responses by default).
  * Binds to `options.host` (default "localhost", overridable via the QMD_HOST
@@ -1138,11 +1158,24 @@ export async function startMcpHttpServer(
     return headers;
   }
 
-  // Helper to collect request body
+  // Helper to collect request body, refusing more than maxBodyBytes.
+  // Memory stays bounded; the 413 reply is best-effort: aborting a body
+  // mid-stream destroys the request socket, and a client still uploading
+  // after an early Content-Length rejection may hit a reset before reading it.
+  const maxBodyBytes = resolveHttpMaxBodyBytes();
   async function collectBody(req: IncomingMessage): Promise<string> {
+    if (Number(req.headers["content-length"]) > maxBodyBytes) {
+      throw new PayloadTooLargeError(maxBodyBytes);
+    }
     const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    return Buffer.concat(chunks).toString();
+    let total = 0;
+    for await (const chunk of req) {
+      const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer;
+      total += buf.byteLength;
+      if (total > maxBodyBytes) throw new PayloadTooLargeError(maxBodyBytes);
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks, total).toString();
   }
 
   const host = options.host ?? process.env.QMD_HOST ?? "localhost";
@@ -1409,6 +1442,24 @@ export async function startMcpHttpServer(
       nodeRes.writeHead(404);
       nodeRes.end("Not Found");
     } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        log(`${ts()} ${nodeReq.method} ${pathname} 413 — ${err.message}`);
+        // Aborting a body mid-stream destroys the socket; then there is no one to answer.
+        const socket = nodeRes.socket;
+        if (!nodeRes.headersSent && socket && !socket.destroyed) {
+          const message = `Payload Too Large: ${err.message}`;
+          const body = JSON.stringify(pathname === "/mcp"
+            ? { jsonrpc: "2.0", error: { code: -32000, message }, id: null }
+            : { error: message });
+          nodeRes.writeHead(413, {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(body),
+            "Connection": "close",
+          });
+          nodeRes.end(body);
+        }
+        return;
+      }
       console.error("HTTP handler error:", err);
       nodeRes.writeHead(500);
       nodeRes.end("Internal Server Error");

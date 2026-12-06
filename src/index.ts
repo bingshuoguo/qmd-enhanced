@@ -68,6 +68,7 @@ import {
 } from "./store.js";
 import {
   LlamaCpp,
+  withLLMSessionForLlm,
 } from "./llm.js";
 import type {
   DocumentMetadata,
@@ -103,14 +104,7 @@ import {
   type MetadataKeyOverview,
 } from "./metadata-store.js";
 import {
-  setConfigSource,
-  loadConfig,
-  addCollection as collectionsAddCollection,
-  removeCollection as collectionsRemoveCollection,
-  renameCollection as collectionsRenameCollection,
-  addContext as collectionsAddContext,
-  removeContext as collectionsRemoveContext,
-  setGlobalContext as collectionsSetGlobalContext,
+  createConfigStore,
   type Collection,
   type CollectionConfig,
   type NamedCollection,
@@ -452,20 +446,18 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
   const internal = createStoreInternal(options.dbPath);
   const db = internal.db;
 
-  // Track whether we have a YAML config path for write-through
-  const hasYamlConfig = !!options.configPath;
+  // Per-store config source for write-through (YAML file or inline object).
+  // Kept on this store only, so concurrent stores never share a target.
+  const configStore = options.configPath
+    ? createConfigStore({ configPath: options.configPath })
+    : options.config
+      ? createConfigStore({ config: options.config })
+      : undefined;
 
   // Sync config into SQLite store_collections
   let config: CollectionConfig | undefined;
-  if (options.configPath) {
-    // YAML mode: inject config source for write-through, sync to DB
-    setConfigSource({ configPath: options.configPath });
-    config = loadConfig();
-    syncConfigToDb(db, config);
-  } else if (options.config) {
-    // Inline config mode: inject config source for mutations, sync to DB
-    setConfigSource({ config: options.config });
-    config = options.config;
+  if (configStore) {
+    config = configStore.loadConfig();
     syncConfigToDb(db, config);
   }
   // else: DB-only mode — no external config, use existing store_collections
@@ -501,10 +493,26 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       // strict validation used by CLI, MCP, and HTTP before compiling SQL.
       const filter = opts.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
 
-      if (opts.queries) {
-        // Pre-expanded queries — use structuredSearch
-        return structuredSearch(internal, opts.queries, {
-          collections: collections.length > 0 ? collections : undefined,
+      // Hold a session lease so the idle timer cannot unload models mid-search.
+      return withLLMSessionForLlm(llm, async () => {
+        if (opts.queries) {
+          // Pre-expanded queries — use structuredSearch
+          return structuredSearch(internal, opts.queries, {
+            collections: collections.length > 0 ? collections : undefined,
+            filter,
+            limit: opts.limit,
+            minScore: opts.minScore,
+            explain: opts.explain,
+            intent: opts.intent,
+            candidateLimit: opts.candidateLimit,
+            skipRerank,
+            chunkStrategy: opts.chunkStrategy,
+          });
+        }
+
+        // Simple query string — use hybridQuery (expand + search + rerank)
+        return hybridQuery(internal, opts.query!, {
+          collection: collections.length > 0 ? collections : undefined,
           filter,
           limit: opts.limit,
           minScore: opts.minScore,
@@ -514,20 +522,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
           skipRerank,
           chunkStrategy: opts.chunkStrategy,
         });
-      }
-
-      // Simple query string — use hybridQuery (expand + search + rerank)
-      return hybridQuery(internal, opts.query!, {
-        collection: collections.length > 0 ? collections : undefined,
-        filter,
-        limit: opts.limit,
-        minScore: opts.minScore,
-        explain: opts.explain,
-        intent: opts.intent,
-        candidateLimit: opts.candidateLimit,
-        skipRerank,
-        chunkStrategy: opts.chunkStrategy,
-      });
+      }, { name: "sdkSearch" });
     },
     searchLex: async (q, opts) => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
@@ -535,9 +530,13 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     },
     searchVector: async (q, opts) => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
-      return internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, undefined, undefined, filter);
+      return withLLMSessionForLlm(
+        llm,
+        () => internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, undefined, undefined, filter),
+        { name: "sdkSearchVector" },
+      );
     },
-    expandQuery: async (q) => internal.expandQuery(q),
+    expandQuery: async (q) => withLLMSessionForLlm(llm, () => internal.expandQuery(q), { name: "sdkExpandQuery" }),
     get: async (pathOrDocid, opts) => internal.findDocument(pathOrDocid, opts),
     getDocumentBody: async (pathOrDocid, opts) => {
       const result = internal.findDocument(pathOrDocid, { includeBody: false });
@@ -549,22 +548,16 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // Collection Management — write to SQLite + write-through to YAML/inline if configured
     addCollection: async (name, opts) => {
       upsertStoreCollection(db, name, { path: opts.path, pattern: opts.pattern, ignore: opts.ignore });
-      if (hasYamlConfig || options.config) {
-        collectionsAddCollection(name, opts.path, opts.pattern);
-      }
+      configStore?.addCollection(name, opts.path, opts.pattern);
     },
     removeCollection: async (name) => {
       const result = deleteStoreCollection(db, name);
-      if (hasYamlConfig || options.config) {
-        collectionsRemoveCollection(name);
-      }
+      configStore?.removeCollection(name);
       return result;
     },
     renameCollection: async (oldName, newName) => {
       const result = renameStoreCollection(db, oldName, newName);
-      if (hasYamlConfig || options.config) {
-        collectionsRenameCollection(oldName, newName);
-      }
+      configStore?.renameCollection(oldName, newName);
       return result;
     },
     listCollections: async () => storeListCollections(db),
@@ -581,23 +574,17 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // Context Management — write to SQLite + write-through to YAML/inline if configured
     addContext: async (collectionName, pathPrefix, contextText) => {
       const result = updateStoreContext(db, collectionName, pathPrefix, contextText);
-      if (hasYamlConfig || options.config) {
-        collectionsAddContext(collectionName, pathPrefix, contextText);
-      }
+      configStore?.addContext(collectionName, pathPrefix, contextText);
       return result;
     },
     removeContext: async (collectionName, pathPrefix) => {
       const result = removeStoreContext(db, collectionName, pathPrefix);
-      if (hasYamlConfig || options.config) {
-        collectionsRemoveContext(collectionName, pathPrefix);
-      }
+      configStore?.removeContext(collectionName, pathPrefix);
       return result;
     },
     setGlobalContext: async (context) => {
       setStoreGlobalContext(db, context);
-      if (hasYamlConfig || options.config) {
-        collectionsSetGlobalContext(context);
-      }
+      configStore?.setGlobalContext(context);
     },
     getGlobalContext: async () => getStoreGlobalContext(db),
     listContexts: async () => getStoreContexts(db),
@@ -669,9 +656,6 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     close: async () => {
       await llm.dispose();
       internal.close();
-      if (hasYamlConfig || options.config) {
-        setConfigSource(undefined); // Reset config source
-      }
     },
   };
 

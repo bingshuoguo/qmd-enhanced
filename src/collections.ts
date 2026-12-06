@@ -69,31 +69,37 @@ export interface NamedCollection extends Collection {
 // Current index name (default: "index")
 let currentIndexName: string = "index";
 
-// SDK mode: optional in-memory config or custom config path
-let configSource: { type: 'file'; path?: string } | { type: 'inline'; config: CollectionConfig } = { type: 'file' };
+type ConfigSource = { type: 'file'; path?: string } | { type: 'inline'; config: CollectionConfig };
 
-/**
- * Set the config source for SDK mode.
- * - File path: load/save from a specific YAML file
- * - Inline config: use an in-memory CollectionConfig (saveConfig updates in place, no file I/O)
- * - undefined: reset to default file-based config
- */
-export function setConfigSource(source?: { configPath?: string; config?: CollectionConfig }): void {
+// Process-wide config source used by the module-level functions (CLI).
+// SDK stores use their own source via createConfigStore() instead.
+let configSource: ConfigSource = { type: 'file' };
+
+function toConfigSource(source?: { configPath?: string; config?: CollectionConfig }): ConfigSource {
   if (!source) {
-    configSource = { type: 'file' };
-    return;
+    return { type: 'file' };
   }
   if (source.config) {
     // Ensure collections object exists
     if (!source.config.collections) {
       source.config.collections = {};
     }
-    configSource = { type: 'inline', config: source.config };
+    return { type: 'inline', config: source.config };
   } else if (source.configPath) {
-    configSource = { type: 'file', path: source.configPath };
+    return { type: 'file', path: source.configPath };
   } else {
-    configSource = { type: 'file' };
+    return { type: 'file' };
   }
+}
+
+/**
+ * Set the process-wide config source.
+ * - File path: load/save from a specific YAML file
+ * - Inline config: use an in-memory CollectionConfig (saveConfig updates in place, no file I/O)
+ * - undefined: reset to default file-based config
+ */
+export function setConfigSource(source?: { configPath?: string; config?: CollectionConfig }): void {
+  configSource = toConfigSource(source);
 }
 
 /**
@@ -181,13 +187,17 @@ function ensureConfigDir(): void {
  * Returns empty config if file doesn't exist
  */
 export function loadConfig(): CollectionConfig {
+  return loadConfigFrom(configSource);
+}
+
+function loadConfigFrom(source: ConfigSource): CollectionConfig {
   // SDK inline config mode
-  if (configSource.type === 'inline') {
-    return configSource.config;
+  if (source.type === 'inline') {
+    return source.config;
   }
 
   // File-based config (SDK custom path or default)
-  const configPath = configSource.path || getConfigFilePath();
+  const configPath = source.path || getConfigFilePath();
   if (!existsSync(configPath)) {
     return { collections: {} };
   }
@@ -214,13 +224,17 @@ export function loadConfig(): CollectionConfig {
  * - File-based: writes to YAML file (default ~/.config/qmd/index.yml)
  */
 export function saveConfig(config: CollectionConfig): void {
+  saveConfigTo(configSource, config);
+}
+
+function saveConfigTo(source: ConfigSource, config: CollectionConfig): void {
   // SDK inline config mode: update in place, no file I/O
-  if (configSource.type === 'inline') {
-    configSource.config = config;
+  if (source.type === 'inline') {
+    source.config = config;
     return;
   }
 
-  const configPath = configSource.path || getConfigFilePath();
+  const configPath = source.path || getConfigFilePath();
   const configDir = dirname(configPath);
   if (!existsSync(configDir)) {
     mkdirSync(configDir, { recursive: true });
@@ -317,7 +331,11 @@ export function addCollection(
   path: string,
   pattern: string = "**/*.md"
 ): void {
-  const config = loadConfig();
+  addCollectionIn(configSource, name, path, pattern);
+}
+
+function addCollectionIn(source: ConfigSource, name: string, path: string, pattern: string): void {
+  const config = loadConfigFrom(source);
 
   config.collections[name] = {
     path,
@@ -325,21 +343,25 @@ export function addCollection(
     context: config.collections[name]?.context, // Preserve existing context
   };
 
-  saveConfig(config);
+  saveConfigTo(source, config);
 }
 
 /**
  * Remove a collection
  */
 export function removeCollection(name: string): boolean {
-  const config = loadConfig();
+  return removeCollectionIn(configSource, name);
+}
+
+function removeCollectionIn(source: ConfigSource, name: string): boolean {
+  const config = loadConfigFrom(source);
 
   if (!config.collections[name]) {
     return false;
   }
 
   delete config.collections[name];
-  saveConfig(config);
+  saveConfigTo(source, config);
   return true;
 }
 
@@ -347,7 +369,11 @@ export function removeCollection(name: string): boolean {
  * Rename a collection
  */
 export function renameCollection(oldName: string, newName: string): boolean {
-  const config = loadConfig();
+  return renameCollectionIn(configSource, oldName, newName);
+}
+
+function renameCollectionIn(source: ConfigSource, oldName: string, newName: string): boolean {
+  const config = loadConfigFrom(source);
 
   if (!config.collections[oldName]) {
     return false;
@@ -359,7 +385,7 @@ export function renameCollection(oldName: string, newName: string): boolean {
 
   config.collections[newName] = config.collections[oldName];
   delete config.collections[oldName];
-  saveConfig(config);
+  saveConfigTo(source, config);
   return true;
 }
 
@@ -379,9 +405,13 @@ export function getGlobalContext(): string | undefined {
  * Set global context
  */
 export function setGlobalContext(context: string | undefined): void {
-  const config = loadConfig();
+  setGlobalContextIn(configSource, context);
+}
+
+function setGlobalContextIn(source: ConfigSource, context: string | undefined): void {
+  const config = loadConfigFrom(source);
   config.global_context = context;
-  saveConfig(config);
+  saveConfigTo(source, config);
 }
 
 /**
@@ -400,7 +430,16 @@ export function addContext(
   pathPrefix: string,
   contextText: string
 ): boolean {
-  const config = loadConfig();
+  return addContextIn(configSource, collectionName, pathPrefix, contextText);
+}
+
+function addContextIn(
+  source: ConfigSource,
+  collectionName: string,
+  pathPrefix: string,
+  contextText: string
+): boolean {
+  const config = loadConfigFrom(source);
   const collection = config.collections[collectionName];
 
   if (!collection) {
@@ -412,7 +451,7 @@ export function addContext(
   }
 
   collection.context[pathPrefix] = contextText;
-  saveConfig(config);
+  saveConfigTo(source, config);
   return true;
 }
 
@@ -423,7 +462,11 @@ export function removeContext(
   collectionName: string,
   pathPrefix: string
 ): boolean {
-  const config = loadConfig();
+  return removeContextIn(configSource, collectionName, pathPrefix);
+}
+
+function removeContextIn(source: ConfigSource, collectionName: string, pathPrefix: string): boolean {
+  const config = loadConfigFrom(source);
   const collection = config.collections[collectionName];
 
   if (!collection?.context?.[pathPrefix]) {
@@ -437,8 +480,42 @@ export function removeContext(
     delete collection.context;
   }
 
-  saveConfig(config);
+  saveConfigTo(source, config);
   return true;
+}
+
+// ============================================================================
+// Per-instance config store (SDK)
+// ============================================================================
+
+/**
+ * Config operations bound to one config source, independent of the
+ * process-wide source used by the module-level functions. Each SDK store
+ * gets its own, so stores never overwrite each other's write-through target.
+ */
+export type ConfigStore = {
+  loadConfig(): CollectionConfig;
+  addCollection(name: string, path: string, pattern?: string): void;
+  removeCollection(name: string): boolean;
+  renameCollection(oldName: string, newName: string): boolean;
+  addContext(collectionName: string, pathPrefix: string, contextText: string): boolean;
+  removeContext(collectionName: string, pathPrefix: string): boolean;
+  setGlobalContext(context: string | undefined): void;
+};
+
+export function createConfigStore(
+  source: { configPath: string; config?: undefined } | { config: CollectionConfig; configPath?: undefined }
+): ConfigStore {
+  const src = toConfigSource(source);
+  return {
+    loadConfig: () => loadConfigFrom(src),
+    addCollection: (name, path, pattern = "**/*.md") => addCollectionIn(src, name, path, pattern),
+    removeCollection: (name) => removeCollectionIn(src, name),
+    renameCollection: (oldName, newName) => renameCollectionIn(src, oldName, newName),
+    addContext: (collectionName, pathPrefix, contextText) => addContextIn(src, collectionName, pathPrefix, contextText),
+    removeContext: (collectionName, pathPrefix) => removeContextIn(src, collectionName, pathPrefix),
+    setGlobalContext: (context) => setGlobalContextIn(src, context),
+  };
 }
 
 /**

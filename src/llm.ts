@@ -930,11 +930,8 @@ export class LlamaCpp implements LLM {
     // Only set timer if we have disposable contexts and timeout is enabled
     if (this.inactivityTimeoutMs > 0 && this.hasLoadedContexts()) {
       this.inactivityTimer = setTimeout(() => {
-        // Check if session manager allows unloading
-        // canUnloadLLM is defined later in this file - it checks the session manager
-        // We use dynamic import pattern to avoid circular dependency issues
-        if (typeof canUnloadLLM === 'function' && !canUnloadLLM()) {
-          // Active sessions/operations - reschedule timer
+        if (!this.canUnload()) {
+          // Active sessions/operations on this instance - reschedule timer
           this.touchActivity();
           return;
         }
@@ -945,6 +942,14 @@ export class LlamaCpp implements LLM {
       // Don't keep process alive just for this timer
       this.inactivityTimer.unref();
     }
+  }
+
+  /**
+   * True when no session or session operation is active on this instance.
+   * The idle timer only unloads resources when this returns true.
+   */
+  canUnload(): boolean {
+    return sessionManagers.get(this)?.canUnload() ?? true;
   }
 
   /**
@@ -972,36 +977,43 @@ export class LlamaCpp implements LLM {
       this.inactivityTimer = null;
     }
 
-    // Dispose contexts first
-    for (const ctx of this.embedContexts) {
-      await ctx.dispose();
+    // A model or context load in flight would hand its result to callers
+    // while we dispose around it. Try again on the next idle period.
+    if (
+      this.embedModelLoadPromise || this.generateModelLoadPromise || this.rerankModelLoadPromise
+      || this.embedContextsCreatePromise || this.rerankContextsCreatePromise
+    ) {
+      this.touchActivity();
+      return;
     }
-    this.embedContexts = [];
-    for (const ctx of this.rerankContexts) {
-      await ctx.dispose();
-    }
-    this.rerankContexts = [];
 
+    // Detach everything we will dispose before the first await, so a concurrent
+    // caller loads fresh resources instead of receiving an object being
+    // disposed, or building new contexts on a model about to be disposed (#682).
+    const embedContexts = this.embedContexts;
+    const rerankContexts = this.rerankContexts;
+    this.embedContexts = [];
+    this.rerankContexts = [];
     // Optionally dispose models too (opt-in)
+    const models = this.disposeModelsOnInactivity
+      ? [this.embedModel, this.generateModel, this.rerankModel]
+      : [];
     if (this.disposeModelsOnInactivity) {
-      if (this.embedModel) {
-        await this.embedModel.dispose();
-        this.embedModel = null;
-        this.embedModelPath = null;
-      }
-      if (this.generateModel) {
-        await this.generateModel.dispose();
-        this.generateModel = null;
-      }
-      if (this.rerankModel) {
-        await this.rerankModel.dispose();
-        this.rerankModel = null;
-      }
-      // Reset load promises so models can be reloaded later
-      this.embedModelLoadPromise = null;
-      this.generateModelLoadPromise = null;
-      this.rerankModelLoadPromise = null;
-      this.rerankContextsCreatePromise = null;
+      this.embedModel = null;
+      this.embedModelPath = null;
+      this.generateModel = null;
+      this.rerankModel = null;
+    }
+
+    // Dispose contexts first, then models
+    for (const ctx of embedContexts) {
+      await ctx.dispose();
+    }
+    for (const ctx of rerankContexts) {
+      await ctx.dispose();
+    }
+    for (const model of models) {
+      if (model) await model.dispose();
     }
 
     // Note: We keep llama instance alive - it's lightweight
@@ -2061,6 +2073,10 @@ class LLMSession implements ILLMSession {
     if (maxDuration > 0) {
       this.maxDurationTimer = setTimeout(() => {
         this.abortController.abort(new Error(`Session "${this.name}" exceeded max duration of ${maxDuration}ms`));
+        // Drop the lease too, so a callback that never settles cannot block idle unload forever.
+        // Operations started through session methods stay counted until they return; work that
+        // only holds the lease (e.g. SDK search) is unprotected from here on.
+        this.release();
       }, maxDuration);
       this.maxDurationTimer.unref(); // Don't keep process alive
     }
@@ -2140,18 +2156,17 @@ class LLMSession implements ILLMSession {
   }
 }
 
-// Session manager for the default LlamaCpp instance
-let defaultSessionManager: LLMSessionManager | null = null;
+// One session manager per LlamaCpp instance, so each instance's idle timer
+// sees the sessions opened on it. Keyed by object so test stubs work as keys.
+const sessionManagers = new WeakMap<object, LLMSessionManager>();
 
-/**
- * Get the session manager for the default LlamaCpp instance.
- */
-function getSessionManager(): LLMSessionManager {
-  const llm = getDefaultLlamaCpp();
-  if (!defaultSessionManager || defaultSessionManager.getLlamaCpp() !== llm) {
-    defaultSessionManager = new LLMSessionManager(llm);
+function getSessionManagerForLlm(llm: LlamaCpp): LLMSessionManager {
+  let manager = sessionManagers.get(llm);
+  if (!manager) {
+    manager = new LLMSessionManager(llm);
+    sessionManagers.set(llm, manager);
   }
-  return defaultSessionManager;
+  return manager;
 }
 
 /**
@@ -2172,14 +2187,7 @@ export async function withLLMSession<T>(
   fn: (session: ILLMSession) => Promise<T>,
   options?: LLMSessionOptions
 ): Promise<T> {
-  const manager = getSessionManager();
-  const session = new LLMSession(manager, options);
-
-  try {
-    return await fn(session);
-  } finally {
-    session.release();
-  }
+  return withLLMSessionForLlm(getDefaultLlamaCpp(), fn, options);
 }
 
 /**
@@ -2191,7 +2199,7 @@ export async function withLLMSessionForLlm<T>(
   fn: (session: ILLMSession) => Promise<T>,
   options?: LLMSessionOptions
 ): Promise<T> {
-  const manager = new LLMSessionManager(llm);
+  const manager = getSessionManagerForLlm(llm);
   const session = new LLMSession(manager, options);
 
   try {
@@ -2202,12 +2210,12 @@ export async function withLLMSessionForLlm<T>(
 }
 
 /**
- * Check if idle unload is safe (no active sessions or operations).
- * Used internally by LlamaCpp idle timer.
+ * Check if idle unload is safe for the default LlamaCpp instance
+ * (no active sessions or operations on it).
  */
 export function canUnloadLLM(): boolean {
-  if (!defaultSessionManager) return true;
-  return defaultSessionManager.canUnload();
+  if (!defaultLlamaCpp) return true;
+  return sessionManagers.get(defaultLlamaCpp)?.canUnload() ?? true;
 }
 
 // =============================================================================
