@@ -1,104 +1,105 @@
-# QMD - Query Markup Documents
+# QMD Enhanced (`qmde`)
 
 Use Bun instead of Node.js (`bun` not `node`, `bun install` not `npm install`).
 
 ## Commands
 
 ```sh
-qmd collection add . --name <n>   # Create/index collection
-qmd collection list               # List all collections with details
-qmd collection remove <name>      # Remove a collection by name
-qmd collection rename <old> <new> # Rename a collection
-qmd collection metadata [name...] # Discover metadata keys, types, and value counts (--match, --filter, --key-limit, --value-limit)
-qmd init                          # Create a project-local .qmd index
-qmd ls [collection[/path]]        # List collections or files in a collection
-qmd context add [path] "text"     # Add context for path (defaults to current dir)
-qmd context list                  # List all contexts
-qmd context check                 # Check for collections/paths missing context
-qmd context rm <path>             # Remove context
-qmd get <file>[:from[:count]]     # Get by path or docid (#abc123); optional line range
-qmd multi-get <pattern>           # Get multiple docs by glob or comma-separated list
-qmd status                        # Show index status and collections
-qmd doctor                        # Diagnose config, index, model, and device issues
-qmd update                        # Re-index collections; configured update hooks run first
-qmd trust [list|revoke]           # Approve a checked-in .qmd config's hooks/paths/models
-qmd embed                         # Generate vector embeddings (uses node-llama-cpp)
-qmd query <query>                 # Search with query expansion + reranking (recommended)
-qmd search <query>                # Full-text keyword search (BM25, no LLM)
-qmd vsearch <query>               # Vector similarity search (no reranking)
-qmd bench <fixture.json>          # Run search-quality benchmarks
-qmd mcp                           # Start MCP server (stdio transport)
-qmd mcp --http [--port N]         # Start MCP server (HTTP, default port 8181)
-qmd mcp --http --daemon           # Start as background daemon
-qmd mcp stop                      # Stop background MCP daemon
+qmde collection add . --name <n>   # Create/index collection
+qmde collection list               # List all collections with details
+qmde collection remove <name>      # Remove a collection by name
+qmde collection rename <old> <new> # Rename a collection
+qmde collection metadata [name...] # Discover metadata keys, types, and value counts (--match, --filter, --key-limit, --value-limit)
+qmde init                          # Create a project-local .qmd index
+qmde ls [collection[/path]]        # List collections or files in a collection
+qmde context add [path] "text"     # Add context for path (defaults to current dir)
+qmde context list                  # List all contexts
+qmde context check                 # Check for collections/paths missing context
+qmde context rm <path>             # Remove context
+qmde get <file>[:from[:count]]     # Get by path or docid (#abc123); optional line range
+qmde multi-get <pattern>           # Get multiple docs by glob or comma-separated list
+qmde status                        # Show index status and collections
+qmde doctor                        # Diagnose config, index, model, and device issues
+qmde update                        # Re-index collections; configured update hooks run first
+qmde cleanup                       # Vacuum caches/orphans and repack vector partitions
+qmde trust [list|revoke]           # Approve a checked-in .qmd config's hooks/paths/models
+qmde embed                         # Generate vector embeddings (uses node-llama-cpp)
+qmde query <query>                 # Search with query expansion + reranking (recommended)
+qmde search <query>                # Full-text keyword search (BM25, no LLM)
+qmde vsearch <query>               # Vector similarity search (no reranking)
+qmde bench <fixture.json>          # Run search-quality benchmarks
+qmde mcp                           # Start MCP server (stdio transport)
+qmde mcp --http [--port N]         # Start MCP server (HTTP, default port 8181)
+qmde mcp --http --daemon           # Start as background daemon
+qmde mcp stop                      # Stop background MCP daemon
 ```
 
 ## Collection Management
 
 ```sh
 # List all collections
-qmd collection list
+qmde collection list
 
 # Create a collection with explicit name
-qmd collection add ~/Documents/notes --name mynotes --mask '**/*.md'
+qmde collection add ~/Documents/notes --name mynotes --mask '**/*.md'
 
 # Remove a collection
-qmd collection remove mynotes
+qmde collection remove mynotes
 
 # Rename a collection
-qmd collection rename mynotes my-notes
+qmde collection rename mynotes my-notes
 
 # Show collection details, including the top metadata keys
-qmd collection show mynotes
+qmde collection show mynotes
 
 # Discover metadata keys and values to filter on
-qmd collection metadata mynotes
-qmd collection metadata mynotes --match '{"field":"key","operator":"eq","value":"topics"}'
-qmd collection metadata mynotes --match '{"field":"value","operator":"eq","value":"docs-team"}'
-qmd collection metadata mynotes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'
-qmd collection metadata mynotes --key-limit 50 --key-offset 50   # next page of keys
+qmde collection metadata mynotes
+qmde collection metadata mynotes --match '{"field":"key","operator":"eq","value":"topics"}'
+qmde collection metadata mynotes --match '{"field":"value","operator":"eq","value":"docs-team"}'
+qmde collection metadata mynotes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'
+qmde collection metadata mynotes --key-limit 50 --key-offset 50   # next page of keys
 
-# Set or clear the pre-update hook (runs before re-indexing on `qmd update`)
-qmd collection update-cmd mynotes 'git pull --ff-only'
-qmd collection update-cmd mynotes            # clear
+# Set or clear the pre-update hook (runs before re-indexing on `qmde update`)
+qmde collection update-cmd mynotes 'git pull --ff-only'
+qmde collection update-cmd mynotes            # clear
 
 # Include or exclude from default (unscoped) queries
-qmd collection exclude mynotes
-qmd collection include mynotes
+qmde collection exclude mynotes
+qmde collection include mynotes
 
 # List all files in a collection
-qmd ls mynotes
+qmde ls mynotes
 
 # List files with a path prefix
-qmd ls journals/2025
-qmd ls qmd://journals/2025
+qmde ls journals/2025
+qmde ls qmd://journals/2025
 ```
 
 ## Context Management
 
 ```sh
 # Add context to current directory (auto-detects collection)
-qmd context add "Description of these files"
+qmde context add "Description of these files"
 
 # Add context to a specific path
-qmd context add /subfolder "Description for subfolder"
+qmde context add /subfolder "Description for subfolder"
 
 # Add global context to all collections (system message)
-qmd context add / "Always include this context"
+qmde context add / "Always include this context"
 
 # Add context using virtual paths
-qmd context add qmd://journals/ "Context for entire journals collection"
-qmd context add qmd://journals/2024 "Journal entries from 2024"
+qmde context add qmd://journals/ "Context for entire journals collection"
+qmde context add qmd://journals/2024 "Journal entries from 2024"
 
 # List all contexts
-qmd context list
+qmde context list
 
 # Check for collections or paths without context
-qmd context check
+qmde context check
 
 # Remove context
-qmd context rm qmd://journals/2024
-qmd context rm /  # Remove global context
+qmde context rm qmd://journals/2024
+qmde context rm /  # Remove global context
 ```
 
 ## Document IDs (docid)
@@ -108,15 +109,15 @@ Docids are shown in search results as `#abc123` and can be used with `get` and `
 
 ```sh
 # Search returns docid in results
-qmd search "query" --json
+qmde search "query" --json
 # Output: [{"docid": "#abc123", "score": 0.85, "file": "docs/readme.md", ...}]
 
 # Get document by docid
-qmd get "#abc123"
-qmd get abc123              # Leading # is optional
+qmde get "#abc123"
+qmde get abc123              # Leading # is optional
 
 # Docids also work in multi-get comma-separated lists
-qmd multi-get "#abc123, #def456"
+qmde multi-get "#abc123, #def456"
 ```
 
 ## Options
@@ -130,6 +131,9 @@ qmd multi-get "#abc123, #def456"
 --full                   # Show full document content
 --intent <text>          # Describe what you're after to sharpen ranking (query)
 --no-rerank              # Skip LLM reranking (faster, lower quality)
+-C, --candidate-limit <n> # Override the Top-40 rerank candidate pool (query)
+--filter <json>          # Metadata filter (JSON AST) for search/vsearch/query
+--explain                # Show per-result RRF + rank-fusion score breakdown
 --full-path              # Show on-disk paths instead of qmd:// URIs
 
 # Get / multi-get
@@ -146,7 +150,7 @@ qmd multi-get "#abc123, #def456"
 
 ```sh
 bun src/cli/qmd.ts <command>   # Run from source
-bun link               # Install globally as 'qmd'
+bun link               # Install globally as 'qmde'
 ```
 
 ## Tests
@@ -176,16 +180,21 @@ explicitly asks to retain them.
 
 ## Important: Do NOT run automatically
 
-- Never run `qmd collection add`, `qmd embed`, or `qmd update` automatically
+- Never run `qmde collection add`, `qmde embed`, or `qmde update` automatically
 - Never modify the SQLite database directly
 - Write out example commands for the user to run manually
 - Index is stored at `~/.cache/qmd/index.sqlite`
 
 ## Do NOT compile
 
-- Never run `bun build --compile` - it overwrites the shell wrapper and breaks sqlite-vec
-- The `qmd` file is a shell script that runs compiled JS from `dist/` - do not replace it
-- `npm run build` compiles TypeScript to `dist/` via `tsc -p tsconfig.build.json`
+- Never run `bun build --compile` - it overwrites the launcher and breaks sqlite-vec
+- `bin/qmd` (the `qmde` bin) is a Node launcher that runs compiled JS from `dist/` - do not replace it
+- `npm run build` runs `scripts/build.mjs`, which compiles TypeScript to `dist/` via `tsc -p tsconfig.build.json`
+
+## README
+
+`README.md` and `README.zh-CN.md` must stay in sync: whenever you change
+`README.md`, update `README.zh-CN.md` in the same change.
 
 ## Releasing
 
