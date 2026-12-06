@@ -424,9 +424,9 @@ describe("bin/qmd package wrapper", () => {
     });
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("qmd is not built");
+    expect(result.stderr).toContain("qmde is not built");
     expect(result.stderr).toContain("bun install && bun run build");
     expect(result.stderr).toContain("npm install && npm run build");
-    expect(result.stderr).toContain("qmd doctor");
+    expect(result.stderr).toContain("qmde doctor");
   });
 });

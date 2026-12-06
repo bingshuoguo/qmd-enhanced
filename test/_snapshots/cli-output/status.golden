@@ -9,7 +9,7 @@ Size: <SIZE>
 Documents
   Total:    3 files indexed
   Vectors:  0 embedded
-  Pending:  3 need embedding (run 'qmd embed')
+  Pending:  3 need embedding (run 'qmde embed')
   Updated:  <AGO>
 
 AST Chunking
@@ -25,11 +25,11 @@ Collections
 
 Examples
   # List files in a collection
-  qmd ls snap
+  qmde ls snap
   # Get a document
-  qmd get qmd://snap/path/to/file.md
+  qmde get qmd://snap/path/to/file.md
   # Search within a collection
-  qmd search "query" -c snap
+  qmde search "query" -c snap
 
 Models
   Embedding:   https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF

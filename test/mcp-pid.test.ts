@@ -6,9 +6,11 @@ import { describe, test, expect } from "vitest";
 import { looksLikeQmdMcpCommand, isQmdMcpPid, mcpDaemonStateFiles } from "../src/cli/mcp-pid.ts";
 
 describe("looksLikeQmdMcpCommand", () => {
-  test("matches bare qmd and common CLI script paths", () => {
+  test("matches bare qmd/qmde and common CLI script paths", () => {
     expect(looksLikeQmdMcpCommand("qmd mcp --http --port 8181")).toBe(true);
+    expect(looksLikeQmdMcpCommand("qmde mcp --http --port 8181")).toBe(true);
     expect(looksLikeQmdMcpCommand("/usr/local/bin/qmd mcp --http")).toBe(true);
+    expect(looksLikeQmdMcpCommand("/usr/local/bin/qmde mcp --http")).toBe(true);
     expect(looksLikeQmdMcpCommand("node /home/me/qmd/src/cli/qmd.ts mcp --http")).toBe(true);
     expect(looksLikeQmdMcpCommand("node /home/me/qmd/dist/cli/qmd.js mcp --http")).toBe(true);
     expect(looksLikeQmdMcpCommand("tsx src/cli/qmd.ts mcp --http --daemon")).toBe(true);

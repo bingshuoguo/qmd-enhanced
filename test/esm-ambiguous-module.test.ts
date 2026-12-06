@@ -25,7 +25,7 @@ describe("Node ESM entrypoints", () => {
       stdio: "pipe",
     });
 
-    expect(output).toContain("qmd ");
+    expect(output).toContain("qmde ");
   }, 120_000);
 
   // Regression for #787: the commit must come from the build, not from
@@ -41,8 +41,8 @@ describe("Node ESM entrypoints", () => {
       stdio: "pipe",
     }).trim();
 
-    // `qmd 2.6.3` or `qmd 2.6.3 (abc1234)` / `(abc1234-dirty)` — never anything else.
-    expect(output).toMatch(/^qmd \d+\.\d+\.\d+(?: \([0-9a-f]{7,}(?:-dirty)?\))?$/);
+    // `qmde 0.1.0` or `qmde 0.1.0 (abc1234)` / `(abc1234-dirty)` — never anything else.
+    expect(output).toMatch(/^qmde \d+\.\d+\.\d+(?: \([0-9a-f]{7,}(?:-dirty)?\))?$/);
 
     // In a checkout, git is available and the stamp must be this repo's HEAD.
     const head = execFileSync("git", ["rev-parse", "--short", "HEAD"], {

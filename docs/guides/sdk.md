@@ -5,13 +5,13 @@ Use QMD Enhanced (`qmde`) programmatically in Node.js (`>= 22`) or Bun (`>= 1.0`
 ## Installation
 
 ```sh
-npm install qmde
+npm install @bingshuoguo/qmde
 ```
 
 ## Quick Start
 
 ```typescript
-import { createStore } from 'qmde'
+import { createStore } from '@bingshuoguo/qmde'
 
 const store = await createStore({
   dbPath: './my-index.sqlite',
@@ -33,7 +33,7 @@ await store.close()
 `createStore()` requires an explicit `dbPath` — no global defaults are assumed, so it is safe to embed in any application without side effects. Three configuration modes are supported:
 
 ```typescript
-import { createStore } from 'qmde'
+import { createStore } from '@bingshuoguo/qmde'
 
 // 1. Inline config — no external config file needed besides the SQLite DB
 const store = await createStore({
@@ -244,7 +244,7 @@ import type {
   CollectionConfig,    // Inline collection config shape
   IndexStatus,         // From getStatus()
   IndexHealthInfo,     // From getIndexHealth()
-} from 'qmde'
+} from '@bingshuoguo/qmde'
 ```
 
 ```typescript
@@ -253,7 +253,7 @@ import {
   addLineNumbers,              // Prefix lines with 1-based line numbers
   DEFAULT_MULTI_GET_MAX_BYTES, // Default max file size for multiGet (64KB)
   Maintenance,                 // Database maintenance operations
-} from 'qmde'
+} from '@bingshuoguo/qmde'
 ```
 
 ## Lifecycle

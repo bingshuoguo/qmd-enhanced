@@ -1579,7 +1579,7 @@ function ensureVecTableInternal(db: Database, dimensions: number): void {
     if (layout.dimensions !== null) {
       throw new Error(
         `Embedding dimension mismatch: existing vectors are ${layout.dimensions}d but the current model produces ${dimensions}d. ` +
-        `Run 'qmd embed -f' to re-embed with the new model.`
+        `Run 'qmde embed -f' to re-embed with the new model.`
       );
     }
     dropVectorIndex(db);

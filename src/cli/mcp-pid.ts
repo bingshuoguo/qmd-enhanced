@@ -26,8 +26,8 @@ export function mcpDaemonStateFiles(indexName: string = "index"): { pidFile: str
 export function looksLikeQmdMcpCommand(cmdline: string): boolean {
   const s = cmdline.trim();
   if (!s) return false;
-  // Match bare `qmd`, `qmd.ts`/`qmd.js`, or a path ending in /qmd(.ts|.js)
-  return /(?:^|[\s/\\])qmd(?:\.(?:ts|js))?(?:[\s]|$)/i.test(s);
+  // Match bare `qmd`/`qmde`, `qmd.ts`/`qmd.js`, or a path ending in /qmd(e)(.ts|.js)
+  return /(?:^|[\s/\\])qmde?(?:\.(?:ts|js))?(?:[\s]|$)/i.test(s);
 }
 
 /** Read process cmdline (Linux /proc preferred; ps fallback for macOS). */

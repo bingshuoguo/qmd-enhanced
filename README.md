@@ -1,6 +1,6 @@
 # QMD Enhanced (`qmde`)
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](https://github.com/bingshuoguo/qmd-enhanced/blob/main/README.zh-CN.md)
 
 **On-device hybrid search for markdown notes, docs, and AI agent knowledge bases — rebuilt around measurable retrieval quality.**
 
@@ -36,7 +36,7 @@ All inference runs locally via `node-llama-cpp` and GGUF models. The default VH-
 | **BM25 / FTS5** | Strict all-term `AND` queries | Stopword filtering + narrowed prefix wildcards + **Soft-MSM** multi-term reranking (`N=1` exact, `N=2` AND→OR fallback, `N≥3` OR Top-200 rescored with soft match threshold & term-length coverage) + adaptive RRF weight (`2.0×` → `1.0×` when relaxed) |
 | **Reranker Fusion** | Position-aware score blend | **Rank Fusion**: `1/(60 + rrf_rank) + 1/(60 + rerank_rank)` — monotonic in both orders, insensitive to reranker calibration |
 | **Evaluation** | Legacy v1 fixture checks | **Bench v2**: canonical qrels (`nDCG@10`, `R@1..30`, `MRR@10`), frozen index fingerprints, resumable expansion generation, and offline injection seams |
-| **Packaging** | `@tobilu/qmd` (`qmd` CLI) | `qmde` package & CLI — coexists side-by-side with `qmd` and reuses existing `~/.config/qmd` & `~/.cache/qmd` |
+| **Packaging** | `@tobilu/qmd` (`qmd` CLI) | `@bingshuoguo/qmde` package (`qmde` CLI) — coexists side-by-side with `qmd` and reuses existing `~/.config/qmd` & `~/.cache/qmd` |
 
 ### Head-to-Head Benchmark: Upstream `tobi/qmd` vs `qmde`
 
@@ -53,7 +53,7 @@ Evaluated side-by-side on the **same read-only SQLite index** (256,673 docs, `em
 | **`query --no-rerank`** (Hybrid RRF) | `0.4268` | **`0.4696`** | **`+0.0428*`** `[+0.0326, +0.0530]` | `0.5236 → 0.5656` | `0.6552 → 0.6939` | `MRR@10` `0.4466 → 0.4948` |
 | **`query`** (Full Hybrid + Rerank) | `0.4343` | **`0.5051`** | **`+0.0709*`** `[+0.0597, +0.0820]` | `0.5344 → 0.5995` | `0.6677 → 0.7103` | Pool `R@40` **`0.6814 → 0.7281`**, `MRR@10` `0.4563 → 0.5295` |
 
-*\* All gains are statistically significant (`95%` bootstrap CI strictly above `0`), with positive deltas on **every individual dataset** across both main and out-of-domain splits (zero regressions). One 72 KB FreshStack query (`000549`) exceeded the reranker context limit on both arms (`100/101` evaluated). See [docs/guides/benchmark-results.md](docs/guides/benchmark-results.md) for the complete per-dataset, all-metric report (`nDCG@10`, `R@10`, `R@30`, `Pool R@40`, `MRR@10`, zero-hit rate, and component attribution).*
+*\* All gains are statistically significant (`95%` bootstrap CI strictly above `0`), with positive deltas on **every individual dataset** across both main and out-of-domain splits (zero regressions). One 72 KB FreshStack query (`000549`) exceeded the reranker context limit on both arms (`100/101` evaluated). See [docs/guides/benchmark-results.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md) for the complete per-dataset, all-metric report (`nDCG@10`, `R@10`, `R@30`, `Pool R@40`, `MRR@10`, zero-hit rate, and component attribution).*
 
 <details>
 <summary>Per-Dataset Breakdown (Main-3 &amp; Out-of-Domain OOD-2) and Component Ablation</summary>
@@ -94,13 +94,13 @@ Evaluated side-by-side on the **same read-only SQLite index** (256,673 docs, `em
 
 ```sh
 # Install globally
-npm install -g qmde
+npm install -g @bingshuoguo/qmde
 # or
-bun install -g qmde
+bun install -g @bingshuoguo/qmde
 
 # Or run without installing
-npx qmde --help
-bunx qmde --help
+npx @bingshuoguo/qmde --help
+bunx @bingshuoguo/qmde --help
 ```
 
 ```sh
@@ -208,14 +208,14 @@ HTTP endpoints: `POST /mcp` (Streamable HTTP), `POST /query` (alias `/search`), 
 
 ### SDK / Library Usage
 
-See [docs/guides/sdk.md](docs/guides/sdk.md) for the complete API, types, and lifecycle reference.
+See [docs/guides/sdk.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md) for the complete API, types, and lifecycle reference.
 
 ```sh
-npm install qmde
+npm install @bingshuoguo/qmde
 ```
 
 ```typescript
-import { createStore } from 'qmde'
+import { createStore } from '@bingshuoguo/qmde'
 
 const store = await createStore({
   dbPath: './my-index.sqlite',
@@ -245,7 +245,7 @@ await store.close()
 
 ## How Retrieval & Models Work
 
-For indexing/embedding flows, Smart/AST chunking weights, and full scoring details, see [docs/guides/architecture.md](docs/guides/architecture.md).
+For indexing/embedding flows, Smart/AST chunking weights, and full scoring details, see [docs/guides/architecture.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md).
 
 ### Hybrid Retrieval Pipeline (`qmde query`)
 
@@ -275,7 +275,7 @@ Models auto-download from Hugging Face on first use and cache in `~/.cache/qmd/m
 | **Rerank** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **Generate (Expansion)** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual/CJK corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](src/query-expansion-vh.ts).
+Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual/CJK corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts).
 
 ---
 
@@ -361,7 +361,7 @@ qmde query "dependency injection" -c notes --filter '{
 }'
 ```
 
-Supported AST operators: `and`, `or`, `not`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `nin`, `all`, `contains`, `prefix`, `suffix`, `type`, `exists` (plus `"caseInsensitive": true` on string conditions). Filters are applied strictly before RRF fusion and reranking. See [docs/guides/metadata.md](docs/guides/metadata.md) for full typing semantics, discovery pagination, and SDK/MCP examples.
+Supported AST operators: `and`, `or`, `not`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `nin`, `all`, `contains`, `prefix`, `suffix`, `type`, `exists` (plus `"caseInsensitive": true` on string conditions). Filters are applied strictly before RRF fusion and reranking. See [docs/guides/metadata.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md) for full typing semantics, discovery pagination, and SDK/MCP examples.
 
 ### Document Retrieval & Maintenance
 
@@ -402,13 +402,13 @@ qmde bench finetune/benchmarks/qmd-expansion-scifact-v1 \
   --model hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf
 ```
 
-Training, distillation, and experiment provenance live in [`finetune/README.md`](finetune/README.md) and [`finetune/SFT-EXPERIMENT-ARCHIVE.md`](finetune/SFT-EXPERIMENT-ARCHIVE.md). For legacy v1 fixtures and full v2 failure/validation semantics, see [docs/guides/benchmarking.md](docs/guides/benchmarking.md).
+Training, distillation, and experiment provenance live in [`finetune/README.md`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/finetune/README.md) and [`finetune/SFT-EXPERIMENT-ARCHIVE.md`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/finetune/SFT-EXPERIMENT-ARCHIVE.md). For legacy v1 fixtures and full v2 failure/validation semantics, see [docs/guides/benchmarking.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md).
 
 ---
 
 ## Configuration, Storage & Environment Variables
 
-See [docs/guides/configuration.md](docs/guides/configuration.md) for the full `index.yml` schema, checked-in `.qmd` trust model, embedding memory controls, terminal OSC 8 editor links, `--explain` output, and MCP HTTP security details.
+See [docs/guides/configuration.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md) for the full `index.yml` schema, checked-in `.qmd` trust model, embedding memory controls, terminal OSC 8 editor links, `--explain` output, and MCP HTTP security details.
 
 ### `index.yml` (`~/.config/qmd/index.yml`)
 
@@ -450,12 +450,12 @@ Stores `collections`, `path_contexts`, `documents`, `documents_fts` (FTS5), `con
 
 ### Full Guides
 
-- [SDK & Library Reference](docs/guides/sdk.md) — Complete `createStore()` modes, search/retrieval/collection/context/metadata methods, TypeScript types, and utilities.
-- [Metadata Filtering & Discovery](docs/guides/metadata.md) — Typed frontmatter schema, AST semantics, discovery pagination, and mixed-type handling.
-- [Configuration, Trust & Output](docs/guides/configuration.md) — Full `index.yml` reference, update hooks, local `.qmd` trust model, batch memory tuning, OSC 8 editor links, `--explain`, and MCP HTTP security.
-- [Architecture & Retrieval Internals](docs/guides/architecture.md) — Smart/AST chunking, Soft-MSM BM25 math, VH-SFT Profile D contract, RRF + Rank Fusion, and SQLite schema.
-- [Benchmarking Guide](docs/guides/benchmarking.md) — Legacy v1 fixtures and Canonical Qrels v2 reproducible evaluation workflow.
-- [Head-to-Head Benchmark Results](docs/guides/benchmark-results.md) — Full 5-dataset, all-metric comparison of upstream `tobi/qmd` vs `qmde` (`search`, `query --no-rerank`, `query`, and component attribution).
+- [SDK & Library Reference](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md) — Complete `createStore()` modes, search/retrieval/collection/context/metadata methods, TypeScript types, and utilities.
+- [Metadata Filtering & Discovery](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md) — Typed frontmatter schema, AST semantics, discovery pagination, and mixed-type handling.
+- [Configuration, Trust & Output](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md) — Full `index.yml` reference, update hooks, local `.qmd` trust model, batch memory tuning, OSC 8 editor links, `--explain`, and MCP HTTP security.
+- [Architecture & Retrieval Internals](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md) — Smart/AST chunking, Soft-MSM BM25 math, VH-SFT Profile D contract, RRF + Rank Fusion, and SQLite schema.
+- [Benchmarking Guide](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md) — Legacy v1 fixtures and Canonical Qrels v2 reproducible evaluation workflow.
+- [Head-to-Head Benchmark Results](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md) — Full 5-dataset, all-metric comparison of upstream `tobi/qmd` vs `qmde` (`search`, `query --no-rerank`, `query`, and component attribution).
 
 ---
 
@@ -463,4 +463,4 @@ Stores `collections`, `path_contexts`, `documents`, `documents_fts` (FTS5), `con
 
 QMD Enhanced is an independent fork evolved from [tobi/qmd](https://github.com/tobi/qmd) by Tobi Lütke. Please report issues and pull requests specific to this distribution at [bingshuoguo/qmd-enhanced](https://github.com/bingshuoguo/qmd-enhanced/issues).
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](https://github.com/bingshuoguo/qmd-enhanced/blob/main/LICENSE).

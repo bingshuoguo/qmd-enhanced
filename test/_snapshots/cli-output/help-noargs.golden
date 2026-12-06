@@ -1,42 +1,42 @@
 exit: 1
 --- stderr ---
 --- stdout ---
-qmd — Quick Markdown Search
+qmde — QMD Enhanced (Quick Markdown Search)
 
 Usage:
-  qmd <command> [options]
+  qmde <command> [options]
 
 Primary commands:
-  qmd query <query>             - Hybrid search with auto expansion + reranking (recommended)
-  qmd query 'lex:..\nvec:...'   - Structured query document (you provide lex/vec/hyde lines)
-  qmd search <query>            - Full-text BM25 keywords (no LLM)
-  qmd vsearch <query>           - Vector similarity only
-  qmd get <file>[:from[:count]] - Show a document (line-numbered; #docid in header)
-  qmd multi-get <pattern>       - Batch fetch via glob or comma-separated list
-  qmd skills list/get/path      - List and retrieve bundled runtime skills
-  qmd skill show/install        - Show or install the QMD skill
-  qmd mcp                       - Start the MCP server (stdio transport for AI agents)
-  qmd bench <fixture.json>      - Run search quality benchmarks against a fixture file
+  qmde query <query>             - Hybrid search with auto expansion + reranking (recommended)
+  qmde query 'lex:..\nvec:...'   - Structured query document (you provide lex/vec/hyde lines)
+  qmde search <query>            - Full-text BM25 keywords (no LLM)
+  qmde vsearch <query>           - Vector similarity only
+  qmde get <file>[:from[:count]] - Show a document (line-numbered; #docid in header)
+  qmde multi-get <pattern>       - Batch fetch via glob or comma-separated list
+  qmde skills list/get/path      - List and retrieve bundled runtime skills
+  qmde skill show/install        - Show or install the QMD skill
+  qmde mcp                       - Start the MCP server (stdio transport for AI agents)
+  qmde bench <fixture.json>      - Run search quality benchmarks against a fixture file
 
 Collections & context:
-  qmd collection add/list/remove/rename/show   - Manage indexed folders
-  qmd collection metadata [name] [--match J]   - Discover metadata keys and values to filter on
-  qmd context add/list/rm                      - Attach human-written summaries
-  qmd ls [collection[/path]]                   - Inspect indexed files
+  qmde collection add/list/remove/rename/show   - Manage indexed folders
+  qmde collection metadata [name] [--match J]   - Discover metadata keys and values to filter on
+  qmde context add/list/rm                      - Attach human-written summaries
+  qmde ls [collection[/path]]                   - Inspect indexed files
 
 Maintenance:
-  qmd init                      - Create a project-local .qmd index
-  qmd status                    - View index + collection health
-  qmd update [--pull]           - Re-index collections (optionally git pull first)
-  qmd trust [list|revoke]       - Approve a checked-in .qmd config's hooks/paths/models
-  qmd embed [-f] [-c <name>]    - Generate/refresh vector embeddings
+  qmde init                      - Create a project-local .qmd index
+  qmde status                    - View index + collection health
+  qmde update [--pull]           - Re-index collections (optionally git pull first)
+  qmde trust [list|revoke]       - Approve a checked-in .qmd config's hooks/paths/models
+  qmde embed [-f] [-c <name>]    - Generate/refresh vector embeddings
     --max-docs-per-batch <n>    - Cap docs loaded into memory per embedding batch
     --max-batch-mb <n>          - Cap UTF-8 MB loaded into memory per embedding batch
     --timeout <minutes>         - Embed session cap in minutes (0 = no limit; default 30)
-  qmd pull [--refresh] [--progress] - Download embedding/generation/rerank models
-  qmd cleanup [--dry-run]       - Drop inactive docs/orphans, compact FTS, vacuum
+  qmde pull [--refresh] [--progress] - Download embedding/generation/rerank models
+  qmde cleanup [--dry-run]       - Drop inactive docs/orphans, compact FTS, vacuum
 
-Query syntax (qmd query):
+Query syntax (qmde query):
   QMD queries are either a single expand query (no prefix) or a multi-line
   document where every line is typed with lex:, vec:, or hyde:. This grammar
   matches the docs in docs/SYNTAX.md and is enforced in the CLI.
@@ -55,10 +55,10 @@ Query syntax (qmd query):
     newline        = "\n" ;
 
   Examples:
-    qmd query "how does auth work"                # single-line → implicit expand
-    qmd query $'lex: CAP theorem\nvec: consistency'  # typed query document
-    qmd query $'lex: "exact matches" sports -baseball'  # phrase + negation lex search
-    qmd query $'hyde: Hypothetical answer text'       # hyde-only document
+    qmde query "how does auth work"                # single-line → implicit expand
+    qmde query $'lex: CAP theorem\nvec: consistency'  # typed query document
+    qmde query $'lex: "exact matches" sports -baseball'  # phrase + negation lex search
+    qmde query $'hyde: Hypothetical answer text'       # hyde-only document
 
   Constraints:
     - Standalone expand queries cannot mix with typed lines.
@@ -66,12 +66,12 @@ Query syntax (qmd query):
     - Each typed line must be single-line text with balanced quotes.
 
 AI agents & integrations:
-  - Run `qmd mcp` to expose the MCP server (stdio) to agents/IDEs.
-  - Run `qmd skills get qmd --full` for version-matched agent instructions.
-  - `qmd skill install` installs the QMD skill into ./.agents/skills/qmd.
-  - Use `qmd skill install --global` for ~/.agents/skills/qmd.
-  - `qmd --skill` is kept as an alias for `qmd skill show`.
-  - Advanced: `qmd mcp --http ...` and `qmd mcp --http --daemon` are optional for custom transports.
+  - Run `qmde mcp` to expose the MCP server (stdio) to agents/IDEs.
+  - Run `qmde skills get qmd --full` for version-matched agent instructions.
+  - `qmde skill install` installs the QMD skill into ./.agents/skills/qmd.
+  - Use `qmde skill install --global` for ~/.agents/skills/qmd.
+  - `qmde --skill` is kept as an alias for `qmde skill show`.
+  - Advanced: `qmde mcp --http ...` and `qmde mcp --http --daemon` are optional for custom transports.
 
 Global options:
   --index <name>             - Use a named index (default: index)

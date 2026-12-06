@@ -34,6 +34,11 @@ UNRELEASED_CONTENT=""
 IN_UNRELEASED=false
 
 while IFS= read -r line; do
+  # Stop at the upstream tobi/qmd archive section so qmde 0.x/1.x releases
+  # never pull in historical upstream entries with the same version numbers.
+  if [[ "$line" =~ ^##\ Upstream\ History ]]; then
+    break
+  fi
   if [[ "$line" =~ ^##\ \[Unreleased\] ]]; then
     CAPTURING=true
     IN_UNRELEASED=true

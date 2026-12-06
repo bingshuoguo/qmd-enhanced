@@ -2,7 +2,7 @@
 name: qmd
 description: Search local markdown knowledge bases, notes, docs, and wikis with QMD. Use when users ask to find notes, retrieve documents, inspect a wiki, answer from indexed markdown, or set up QMD access.
 license: MIT
-compatibility: Requires qmde (or qmd) CLI or MCP server. Install via `npm install -g qmde`.
+compatibility: Requires qmde (or qmd) CLI or MCP server. Install via `npm install -g @bingshuoguo/qmde`.
 metadata:
   author: bingshuoguo
   version: "2.8.3"
@@ -20,7 +20,7 @@ in indexed local files.
 The workflow is always:
 
 1. Search for candidate documents.
-2. Retrieve the full source with `qmd get` or `qmd multi-get`.
+2. Retrieve the full source with `qmde get` or `qmde multi-get`.
 3. Answer from retrieved text, citing paths or docids.
 
 Do not answer from snippets alone when the user needs facts, decisions, quotes,
@@ -29,16 +29,16 @@ or nuance. Snippets are only leads.
 Typical loop:
 
 ```bash
-qmd search "merchant reality support interviews" -n 5
+qmde search "merchant reality support interviews" -n 5
 # leads: #abc123 concepts/customer-proximity.md; #def432 sources/merchant-call.md
-qmd multi-get "#abc123,#def432" --format md
+qmde multi-get "#abc123,#def432" --format md
 ```
 
-**Default to structured `qmd query` with `intent:`, `lex:`, `vec:`, and `hyde:`
+**Default to structured `qmde query` with `intent:`, `lex:`, `vec:`, and `hyde:`
 fields that you write yourself.** You are a better query expander than the
 built-in model: you know the user's actual goal, the domain vocabulary, and the
 nearby-but-wrong concepts to avoid. Do not just paste the user's words into
-`qmd query "..."` and hope the expansion model guesses right — supply the
+`qmde query "..."` and hope the expansion model guesses right — supply the
 `intent:` and craft the lexical and semantic terms deliberately (see
 [Pick the right search mode](#pick-the-right-search-mode)).
 
@@ -57,17 +57,17 @@ Use **BM25 lexical search** when you know exact words, titles, names, code
 symbols, or rare phrases:
 
 ```bash
-qmd search "cockpit OKR Goodhart" -n 10
-qmd search '"AI Before Headcount"' -c concepts -n 5
+qmde search "cockpit OKR Goodhart" -n 10
+qmde search '"AI Before Headcount"' -c concepts -n 5
 ```
 
-Use **`qmd query` with structured fields** when the user describes an idea
+Use **`qmde query` with structured fields** when the user describes an idea
 indirectly, uses different wording than the source, or needs conceptual recall.
 **This is the default mode — write the fields yourself rather than leaning on
 query expansion.** Combine exact anchors with semantic recall:
 
 ```bash
-qmd query $'intent: Find the concept note about metrics as instruments without letting OKRs replace judgment.\nlex: cockpit instruments OKR Goodhart metrics judgment\nvec: data informed not metric driven product judgment\nhyde: A concept note says metrics are useful like cockpit instruments, but leaders should remain data-informed rather than metric-driven because OKRs and dashboards can Goodhart product judgment.'
+qmde query $'intent: Find the concept note about metrics as instruments without letting OKRs replace judgment.\nlex: cockpit instruments OKR Goodhart metrics judgment\nvec: data informed not metric driven product judgment\nhyde: A concept note says metrics are useful like cockpit instruments, but leaders should remain data-informed rather than metric-driven because OKRs and dashboards can Goodhart product judgment.'
 ```
 
 Structured query fields (you author each one — do not delegate this to the
@@ -81,18 +81,18 @@ expansion model):
 - `hyde:` describes the document or answer that would satisfy the request.
 
 You do not need all four every time, but you should almost always write at least
-`intent:` plus one of `lex:`/`vec:`. A bare `qmd query "the user's sentence"`
+`intent:` plus one of `lex:`/`vec:`. A bare `qmde query "the user's sentence"`
 throws away the context only you have and relies on the built-in expander to
 reconstruct it — prefer the structured form.
 
 If you genuinely have nothing to expand (a single rare token, a verbatim phrase),
-that is a job for `qmd search`, not bare `qmd query`:
+that is a job for `qmde search`, not bare `qmde query`:
 
 ```bash
-qmd query --format json --explain $'intent: ...\nlex: ...\nvec: ...'  # inspect ranking
+qmde query --format json --explain $'intent: ...\nlex: ...\nvec: ...'  # inspect ranking
 ```
 
-If `qmd query` is slow or model/GPU setup fails, fall back to `qmd search` with
+If `qmde query` is slow or model/GPU setup fails, fall back to `qmde search` with
 better lexical terms.
 
 ## Retrieve sources
@@ -100,11 +100,11 @@ better lexical terms.
 Search results include docids like `#abc123` and `qmd://...` paths. Fetch them:
 
 ```bash
-qmd get "#abc123"
-qmd get qmd://concepts/ai-before-headcount.md
-qmd multi-get "#abc123,#def432" --format md
-qmd multi-get 'concepts/{ai-before-headcount.md,data-informed-not-metric-driven.md}' --format md
-qmd multi-get 'sources/podcast-2025-*.md' -l 80
+qmde get "#abc123"
+qmde get qmd://concepts/ai-before-headcount.md
+qmde multi-get "#abc123,#def432" --format md
+qmde multi-get 'concepts/{ai-before-headcount.md,data-informed-not-metric-driven.md}' --format md
+qmde multi-get 'sources/podcast-2025-*.md' -l 80
 ```
 
 Use `multi-get` when comparing several hits or gathering context across pages.
@@ -133,14 +133,14 @@ header with the document's on-disk path, falling back to the canonical header if
 the file no longer exists on disk:
 
 ```text
-$ qmd get "#abc123" --full-path
+$ qmde get "#abc123" --full-path
 /Users/you/notes/concepts/note.md
 ---
 
 1: # Metrics as instruments
 ```
 
-`--full-path` works the same way on `qmd search` and `qmd query`: result paths
+`--full-path` works the same way on `qmde search` and `qmde query`: result paths
 become the file's on-disk path — `./`-prefixed relative path when the file is
 inside `$PWD`, absolute realpath otherwise — and the per-result `#docid` is
 dropped because the path is the identifier. The leading `./` is intentional so
@@ -151,7 +151,7 @@ to a non-QMD tool.
 
 ### Read line ranges with the `:from:count` suffix — never pipe through `sed`/`head`/`tail`
 
-`qmd get` slices files itself. Use the suffix or flags; do **not** shell out to
+`qmde get` slices files itself. Use the suffix or flags; do **not** shell out to
 `sed -n`, `head`, `tail`, or `awk` to pull a line range. Piping defeats docid
 resolution, virtual-path lookups, line numbering, and the header, and it is
 slower and more error-prone.
@@ -160,10 +160,10 @@ The most compact form is a `:from:count` suffix right on the path or docid —
 prefer it:
 
 ```bash
-qmd get "#abc123:120:40"                  # 40 lines starting at line 120
-qmd get qmd://concepts/note.md:200:60     # lines 200–259
-qmd get "#abc123:120"                      # from line 120 to end of file
-qmd get "#abc123" --from 120 -l 40         # equivalent, using flags
+qmde get "#abc123:120:40"                  # 40 lines starting at line 120
+qmde get qmd://concepts/note.md:200:60     # lines 200–259
+qmde get "#abc123:120"                      # from line 120 to end of file
+qmde get "#abc123" --from 120 -l 40         # equivalent, using flags
 ```
 
 Suffix and flags:
@@ -175,26 +175,26 @@ Suffix and flags:
   suffix, so `... :5:2 -l 1` reads 1 line.
 - `--no-line-numbers` — drop the `N:` prefixes (line numbers are on by default).
 
-Wrong: `qmd get "#abc123" | sed -n '120,160p'`
-Right: `qmd get "#abc123:120:40"`
+Wrong: `qmde get "#abc123" | sed -n '120,160p'`
+Right: `qmde get "#abc123:120:40"`
 
 Search results include a `:line` anchor on each hit — feed it straight into
-`qmd get path:line:<n>` to read a window around the match (line numbers in the
+`qmde get path:line:<n>` to read a window around the match (line numbers in the
 output will start at `line`).
 
 ## Discover what is indexed
 
 ```bash
-qmd collection list
-qmd ls
-qmd status
+qmde collection list
+qmde ls
+qmde status
 ```
 
 Add collection filters when broad searches drift into the wrong corpus:
 
 ```bash
-qmd search "headcount autonomous agents" -c concepts -n 10
-qmd query "merchant support product reality" -c concepts -c sources -n 10
+qmde search "headcount autonomous agents" -c concepts -n 10
+qmde query "merchant support product reality" -c concepts -c sources -n 10
 ```
 
 Omit `-c` to search everything.
@@ -209,8 +209,8 @@ by default, and check coverage first: a condition on a key's value only sees
 documents that declare that key, and discovery (below) shows how many do.
 
 ```bash
-qmd search "authentication" --filter '{"field":"status","operator":"eq","value":"published"}'
-qmd query "dependency injection" --filter '{"operator":"and","operands":[{"field":"topics","operator":"all","value":["typescript"]},{"field":"status","operator":"nin","value":["draft","archived"]}]}'
+qmde search "authentication" --filter '{"field":"status","operator":"eq","value":"published"}'
+qmde query "dependency injection" --filter '{"operator":"and","operands":[{"field":"topics","operator":"all","value":["typescript"]},{"field":"status","operator":"nin","value":["draft","archived"]}]}'
 ```
 
 Nodes are discriminated by `operator`: groups `and`/`or` take `operands`, `not`
@@ -225,8 +225,8 @@ which folds ASCII letters. The MCP `query` tool accepts the same AST as a
 
 ## Discover metadata before filtering
 
-Do not guess keys or values. `qmd collection show <name>` lists the top keys
-with types and a value preview, and `qmd collection metadata` drills in. Same
+Do not guess keys or values. `qmde collection show <name>` lists the top keys
+with types and a value preview, and `qmde collection metadata` drills in. Same
 metadata, different unit: `--filter` narrows documents (which are counted),
 `--match` narrows the metadata itself (which entries are reported). Both take
 the predicate AST above. In a match, a condition's `field` is `"key"` (the
@@ -234,11 +234,11 @@ entry's key name) or `"value"` (its value), and every operator applies except
 `exists` and `all`:
 
 ```bash
-qmd collection metadata notes                                                                # top keys, top values
-qmd collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}'       # one key in depth
-qmd collection metadata notes --match '{"field":"value","operator":"eq","value":"docs-team"}'  # which keys hold this value
-qmd collection metadata notes --match '{"operator":"and","operands":[{"field":"key","operator":"eq","value":"priority"},{"field":"value","operator":"gte","value":3}]}'
-qmd collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'
+qmde collection metadata notes                                                                # top keys, top values
+qmde collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}'       # one key in depth
+qmde collection metadata notes --match '{"field":"value","operator":"eq","value":"docs-team"}'  # which keys hold this value
+qmde collection metadata notes --match '{"operator":"and","operands":[{"field":"key","operator":"eq","value":"priority"},{"field":"value","operator":"gte","value":3}]}'
+qmde collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'
 ```
 
 The last form shows what a filter leaves behind before you commit to it in a
@@ -301,13 +301,13 @@ Examples:
 
 ```bash
 # Exact-ish title lookup
-qmd search '"arm the rebels" merchants tools big companies' -c concepts
+qmde search '"arm the rebels" merchants tools big companies' -c concepts
 
 # Semantic concept lookup
-qmd query $'intent: Find the customer proximity concept, not generic customer delight.\nlex: support pseudonymous merchant customer interviews\nvec: founder stays close to merchant reality through support and product use'
+qmde query $'intent: Find the customer proximity concept, not generic customer delight.\nlex: support pseudonymous merchant customer interviews\nvec: founder stays close to merchant reality through support and product use'
 
 # Source lookup
-qmd search "six-week cadence WhatsApp merchant relationships Shawn Ryan" -c sources -n 10
+qmde search "six-week cadence WhatsApp merchant relationships Shawn Ryan" -c sources -n 10
 ```
 
 ## Setup and maintenance
@@ -316,7 +316,7 @@ Only mutate indexes when the user asked for setup or maintenance. Searching and
 retrieving are safe; collection/index mutation is not a casual first step.
 
 ```bash
-npm install -g qmde
+npm install -g @bingshuoguo/qmde
 qmde collection add ~/notes --name notes
 qmde update
 qmde embed
@@ -325,12 +325,12 @@ qmde embed
 Health and diagnostics:
 
 ```bash
-qmd doctor
-qmd status
-qmd pull
+qmde doctor
+qmde status
+qmde pull
 ```
 
-`qmd doctor` checks config, model cache, device/GPU setup, vector fingerprints,
+`qmde doctor` checks config, model cache, device/GPU setup, vector fingerprints,
 and common environment overrides. If a model-backed command fails, run it before
 changing configuration.
 
@@ -343,21 +343,21 @@ server configuration.
 
 - **Do not stop at snippets.** Fetch documents before making claims.
 - **Do not slice files with `sed`/`head`/`tail`.** Use the `path:from:count`
-  suffix (e.g. `qmd get "#abc123:120:40"`) or `--from`/`-l`. Output is already
+  suffix (e.g. `qmde get "#abc123:120:40"`) or `--from`/`-l`. Output is already
   line-numbered; piping breaks docid resolution, the header, and virtual paths.
 - **Do not lean on query expansion.** Write `intent:`/`lex:`/`vec:`/`hyde:`
-  yourself. A bare `qmd query "user sentence"` discards the context only you
+  yourself. A bare `qmde query "user sentence"` discards the context only you
   have. You expand the query; the model just ranks.
 - **Do not overuse semantic search.** If you know exact titles or terms, BM25 is
   faster and often better.
-- **Do not filter blind.** Run `qmd collection metadata` first and read the
+- **Do not filter blind.** Run `qmde collection metadata` first and read the
   coverage. A key declared by 388 of 480 documents leaves 92 that no value
   condition on it can reach; only `exists: false` selects them.
-- **Do not mutate indexes casually.** `qmd collection add`, `qmd update`, and
-  `qmd embed` change local state and can be expensive.
-- **Model-backed commands can be environment-sensitive.** If `qmd query`,
-  `qmd vsearch`, or reranking fails because local models/GPU are unavailable,
-  use `qmd search` and stronger lexical/structured terms.
+- **Do not mutate indexes casually.** `qmde collection add`, `qmde update`, and
+  `qmde embed` change local state and can be expensive.
+- **Model-backed commands can be environment-sensitive.** If `qmde query`,
+  `qmde vsearch`, or reranking fails because local models/GPU are unavailable,
+  use `qmde search` and stronger lexical/structured terms.
 - **Ambiguous user wording needs intent.** Add `intent:` rather than hoping query
   expansion guesses the right domain.
 - **Collection names matter.** Search `concepts` for synthesized wiki pages,

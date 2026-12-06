@@ -336,13 +336,13 @@ export function assertBenchCollectionReady(
     if (!match) {
       const names = collections.map(c => c.name);
       const hint = names.length > 0
-        ? `Available: ${names.join(", ")}. Run 'qmd ls' to inspect.`
-        : "Run 'qmd ls' to see available collections.";
+        ? `Available: ${names.join(", ")}. Run 'qmde ls' to inspect.`
+        : "Run 'qmde ls' to see available collections.";
       throw new Error(`Collection not found: ${collection}\n${hint}`);
     }
     if (match.active_count === 0) {
       throw new Error(
-        `Collection '${collection}' has no indexed documents.\nRun 'qmd update', then 'qmd ls ${collection}' to confirm files are indexed before bench.`,
+        `Collection '${collection}' has no indexed documents.\nRun 'qmde update', then 'qmde ls ${collection}' to confirm files are indexed before bench.`,
       );
     }
     return;
@@ -351,7 +351,7 @@ export function assertBenchCollectionReady(
   const total = collections.reduce((n, c) => n + c.active_count, 0);
   if (collections.length === 0 || total === 0) {
     throw new Error(
-      "No indexed documents found.\nIndex a collection with 'qmd collection add' / 'qmd update' before running bench.",
+      "No indexed documents found.\nIndex a collection with 'qmde collection add' / 'qmde update' before running bench.",
     );
   }
 }
@@ -365,7 +365,7 @@ export function benchSummaryAllZero(
 }
 
 export function allZeroBenchWarning(collection?: string): string {
-  const lsHint = collection ? `qmd ls ${collection}` : "qmd ls";
+  const lsHint = collection ? `qmde ls ${collection}` : "qmde ls";
   return `All benchmark scores were 0.00 — the collection is likely unindexed or the fixture's expected files are missing. Check with '${lsHint}'.`;
 }
 
@@ -934,7 +934,7 @@ function defaultVerifyIndex(
   const path = join(resolve(benchmarkDir), "index-manifest.json");
   if (!existsSync(path)) {
     throw new Error(
-      `Missing index-manifest.json. Run qmd bench ${benchmarkDir} --check-index first.`,
+      `Missing index-manifest.json. Run qmde bench ${benchmarkDir} --check-index first.`,
     );
   }
   const frozen = JSON.parse(readFileSync(path, "utf8")) as IndexManifestV2;

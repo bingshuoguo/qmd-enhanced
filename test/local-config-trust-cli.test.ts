@@ -84,7 +84,7 @@ describe("qmd update with a checked-in collection path outside the project", () 
     const result = await runQmd(["update"]);
 
     expect(result.stdout).toContain("Collection paths outside this project");
-    expect(result.stdout).toContain("qmd trust");
+    expect(result.stdout).toContain("qmde trust");
     expect(result.stdout).toContain(`Skipping collection 'secrets'`);
     expect(result.stdout).not.toContain("Indexed: 1 new");
     expect(result.exitCode).toBe(0);
@@ -180,7 +180,7 @@ describe("qmd update with only in-project paths", () => {
 
     const result = await runQmd(["update"]);
     expect(result.stdout).toContain("Indexed: 1 new");
-    expect(result.stdout).not.toContain("qmd trust");
+    expect(result.stdout).not.toContain("qmde trust");
     expect(result.exitCode).toBe(0);
   }, 120_000);
 });

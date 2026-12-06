@@ -47,7 +47,8 @@ describe("package grammar distribution", () => {
     expect(pkg.files, "published package files").toContain("scripts/check-package-grammars.mjs");
     expect(pkg.files, "published package files").toContain("scripts/package-smoke.mjs");
     expect(pkg.files, "published package files").toContain("scripts/test-all.mjs");
-    expect(pkg.files, "published package files").toContain("skills/");
+    expect(pkg.files, "published package files").toContain("skills/qmd/");
+    expect(pkg.files, "published package files").not.toContain("skills/");
     const qmdSkill = readFileSync(new URL("skills/qmd/SKILL.md", root), "utf8");
     expect(qmdSkill).toContain("# QMD - Query Markdown Documents");
     expect(qmdSkill).toContain("## How search works");
@@ -56,10 +57,10 @@ describe("package grammar distribution", () => {
 
     const firstSixtyLines = qmdSkill.split(/\r?\n/).slice(0, 60).join("\n");
     expect(firstSixtyLines).toContain("Search for candidate documents");
-    expect(firstSixtyLines).toContain("qmd search");
-    expect(firstSixtyLines).toContain('qmd multi-get "#abc123,#def432"');
+    expect(firstSixtyLines).toContain("qmde search");
+    expect(firstSixtyLines).toContain('qmde multi-get "#abc123,#def432"');
     expect(firstSixtyLines).toContain("Retrieved:");
-    expect(firstSixtyLines).toContain("qmd query");
+    expect(firstSixtyLines).toContain("qmde query");
     // The skill must teach structured, self-authored queries near the top.
     expect(firstSixtyLines).toContain("Default to structured");
 

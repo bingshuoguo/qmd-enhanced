@@ -238,10 +238,10 @@ describe("CLI Help", () => {
     const { stdout, exitCode } = await runQmd(["--help"]);
     expect(exitCode).toBe(0);
     expect(stdout).toContain("Usage:");
-    expect(stdout).toContain("qmd collection add");
-    expect(stdout).toContain("qmd search");
+    expect(stdout).toContain("qmde collection add");
+    expect(stdout).toContain("qmde search");
     expect(stdout).toContain("--no-gpu");
-    expect(stdout).toContain("qmd skill show/install");
+    expect(stdout).toContain("qmde skill show/install");
   });
 
   test("shows help with no arguments", async () => {
@@ -308,8 +308,8 @@ describe("CLI Skills", () => {
     const installedSkillDir = join(installDir, ".agents", "skills", "qmd");
     const installed = readFileSync(join(installedSkillDir, "SKILL.md"), "utf8");
     expect(installed).toContain("# QMD - Query Markdown Documents");
-    expect(installed).toContain("!`qmd skill show`");
-    expect(installed).toContain("qmd get");
+    expect(installed).toContain("!`qmde skill show`");
+    expect(installed).toContain("qmde get");
     expect(installed).not.toContain("## MCP Tool: `query`");
     expect(readFileSync(join(installedSkillDir, "references", "mcp-setup.md"), "utf8")).toContain("# QMD MCP Server Setup");
   });
@@ -363,13 +363,13 @@ describe("CLI Skill Commands", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("QMD Skill");
     expect(stdout).toContain("name: qmd");
-    expect(stdout).toContain("allowed-tools: Bash(qmd:*), mcp__qmd__*");
+    expect(stdout).toContain("allowed-tools: Bash(qmde:*), Bash(qmd:*), mcp__qmde__*, mcp__qmd__*");
   });
 
   test("shows skill help with -h", async () => {
     const { stdout, exitCode } = await runQmd(["skill", "-h"]);
     expect(exitCode).toBe(0);
-    expect(stdout).toContain("Usage: qmd skill <show|install> [options]");
+    expect(stdout).toContain("Usage: qmde skill <show|install> [options]");
     expect(stdout).toContain("install");
     expect(stdout).toContain("--global");
   });
@@ -384,7 +384,7 @@ describe("CLI Skill Commands", () => {
     const skillDir = join(projectDir, ".agents", "skills", "qmd");
     const installed = readFileSync(join(skillDir, "SKILL.md"), "utf-8");
     expect(installed).toContain("# QMD - Query Markdown Documents");
-    expect(installed).toContain("!`qmd skill show`");
+    expect(installed).toContain("!`qmde skill show`");
     expect(existsSync(join(projectDir, ".claude", "skills", "qmd"))).toBe(false);
     expect(stdout).toContain(`✓ Installed QMD skill to ${skillDir}`);
     expect(stdout).toContain("Tip: create a Claude symlink manually");
@@ -402,9 +402,9 @@ describe("CLI Skill Commands", () => {
     const skillDir = join(fakeHome, ".agents", "skills", "qmd");
     const claudeLink = join(fakeHome, ".claude", "skills", "qmd");
 
-    expect(readFileSync(join(skillDir, "SKILL.md"), "utf-8")).toContain("!`qmd skill show`");
+    expect(readFileSync(join(skillDir, "SKILL.md"), "utf-8")).toContain("!`qmde skill show`");
     expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true);
-    expect(readFileSync(join(claudeLink, "SKILL.md"), "utf-8")).toContain("!`qmd skill show`");
+    expect(readFileSync(join(claudeLink, "SKILL.md"), "utf-8")).toContain("!`qmde skill show`");
     expect(stdout).toContain(`✓ Installed QMD skill to ${skillDir}`);
     expect(stdout).toContain(`✓ Linked Claude skill at ${claudeLink}`);
   });
@@ -422,7 +422,7 @@ describe("CLI Skill Commands", () => {
 
     const skillDir = join(fakeHome, ".agents", "skills", "qmd");
     expect(lstatSync(skillDir).isSymbolicLink()).toBe(false);
-    expect(readFileSync(join(skillDir, "SKILL.md"), "utf-8")).toContain("!`qmd skill show`");
+    expect(readFileSync(join(skillDir, "SKILL.md"), "utf-8")).toContain("!`qmde skill show`");
     expect(stdout).toContain(`✓ Claude already sees the skill via ${join(fakeHome, ".claude", "skills")}`);
   });
 
@@ -487,7 +487,7 @@ describe("CLI Add Command", () => {
     });
 
     expect(exitCode).toBe(1);
-    expect(stderr).toContain("Usage: qmd collection add <path>");
+    expect(stderr).toContain("Usage: qmde collection add <path>");
     expect(stderr).toContain("Pass '.' to index the current directory");
     expect(stdout).not.toContain("created successfully");
     expect(readFileSync(join(env.configDir, "index.yml"), "utf8")).toBe("collections: {}\n");
@@ -743,7 +743,7 @@ describe("CLI Status Command", () => {
     expect(stdout).toContain("embedding freshness");
     expect(stdout).toContain("embedding fingerprints");
     expect(stdout).toContain("embedding vector sample");
-    expect(stdout).toContain("please run qmd embed again");
+    expect(stdout).toContain("please run qmde embed again");
 
     const configText = readFileSync(join(testConfigDir, "index.yml"), "utf-8");
     expect(configText).toContain("models:");
@@ -758,7 +758,7 @@ describe("CLI Status Command", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("index config");
     expect(stdout).toContain("no collections configured");
-    expect(stdout).toContain("qmd collection add .");
+    expect(stdout).toContain("qmde collection add .");
   }, 20000);
 
   test("qmd doctor reports invalid index.yml without crashing", async () => {
@@ -783,7 +783,7 @@ describe("CLI Status Command", () => {
     expect(stdout).toContain("non-default model configuration");
     expect(stdout).toContain("index hf:example/custom-embed/custom.gguf");
     expect(stdout).toContain("might be ok");
-    expect(stdout).toContain("qmd pull");
+    expect(stdout).toContain("qmde pull");
   }, 20000);
 
   test("qmd doctor identifies cached non-GGUF model files", async () => {
@@ -808,7 +808,7 @@ describe("CLI Status Command", () => {
     expect(stdout).toContain("model cache");
     expect(stdout).toContain("invalid 1");
     expect(stdout).toContain("HTML page, not a GGUF model");
-    expect(stdout).toContain("qmd pull --refresh");
+    expect(stdout).toContain("qmde pull --refresh");
   }, 20000);
 
   test("qmd doctor ignores .etag sidecars beside a valid cached model", async () => {
@@ -1558,7 +1558,7 @@ describe("orphaned embedding vectors (#768)", () => {
     const { stdout, exitCode } = await runQmd(["status"], { dbPath: localDbPath, configDir: localConfigDir });
     expect(exitCode).toBe(0);
     expect(stdout).toMatch(/Orphaned:\s+3 embedding chunks \(75%\)/);
-    expect(stdout).toContain("qmd cleanup");
+    expect(stdout).toContain("qmde cleanup");
   });
 
   test("update leaves orphaned chunks for cleanup when there is no vector table", async () => {
@@ -1608,7 +1608,7 @@ describe("CLI Error Handling", () => {
     expect(exitCode).toBe(1);
     // Should indicate unknown command and point users to diagnostics
     expect(stderr).toContain("Unknown command");
-    expect(stderr).toContain("qmd doctor");
+    expect(stderr).toContain("qmde doctor");
   });
 
   test("uses INDEX_PATH environment variable", async () => {

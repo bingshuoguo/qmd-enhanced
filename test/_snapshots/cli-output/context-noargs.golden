@@ -1,10 +1,10 @@
 exit: 1
 --- stderr ---
-Usage: qmd context <add|list|rm>
+Usage: qmde context <add|list|rm>
 
 Commands:
-  qmd context add [path] "text"  - Add context (defaults to current dir)
-  qmd context add / "text"       - Add global context to all collections
-  qmd context list                - List all contexts
-  qmd context rm <path>           - Remove context
+  qmde context add [path] "text"  - Add context (defaults to current dir)
+  qmde context add / "text"       - Add global context to all collections
+  qmde context list                - List all contexts
+  qmde context rm <path>           - Remove context
 --- stdout ---

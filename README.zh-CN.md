@@ -1,6 +1,6 @@
 # QMD Enhanced (`qmde`)
 
-[English](README.md) | 简体中文
+[English](https://github.com/bingshuoguo/qmd-enhanced/blob/main/README.md) | 简体中文
 
 **面向 Markdown 笔记、文档和 AI Agent 知识库的本地混合检索引擎——围绕可量化的检索质量重新构建。**
 
@@ -36,7 +36,7 @@ flowchart LR
 | **BM25 / FTS5** | 严格的全词 `AND` 查询 | 停用词过滤 + 收窄前缀通配 + **Soft-MSM** 多词重打分（`N=1` 精确匹配，`N=2` AND→OR 回退，`N≥3` OR 召回 Top-200 后按软匹配阈值和词长覆盖率重打分）+ 自适应 RRF 权重（放宽时 `2.0×` → `1.0×`） |
 | **重排序融合** | 按位置加权的分数混合 | **Rank Fusion**：`1/(60 + rrf_rank) + 1/(60 + rerank_rank)`——对两个排序都单调，不受重排序模型分数校准影响 |
 | **评测** | 旧版 v1 fixture 检查 | **Bench v2**：标准 qrels（`nDCG@10`、`R@1..30`、`MRR@10`）、冻结的索引指纹、可断点续跑的扩展生成，以及离线注入接口 |
-| **打包** | `@tobilu/qmd`（`qmd` CLI） | `qmde` 包和 CLI——可与 `qmd` 并存，并复用现有的 `~/.config/qmd` 和 `~/.cache/qmd` |
+| **打包** | `@tobilu/qmd`（`qmd` CLI） | `@bingshuoguo/qmde` 包（`qmde` CLI）——可与 `qmd` 并存，并复用现有的 `~/.config/qmd` 和 `~/.cache/qmd` |
 
 ### 正面对比基准：上游 `tobi/qmd` vs `qmde`
 
@@ -53,7 +53,7 @@ flowchart LR
 | **`query --no-rerank`**（混合 RRF） | `0.4268` | **`0.4696`** | **`+0.0428*`** `[+0.0326, +0.0530]` | `0.5236 → 0.5656` | `0.6552 → 0.6939` | `MRR@10` `0.4466 → 0.4948` |
 | **`query`**（完整混合 + 重排序） | `0.4343` | **`0.5051`** | **`+0.0709*`** `[+0.0597, +0.0820]` | `0.5344 → 0.5995` | `0.6677 → 0.7103` | 候选池 `R@40` **`0.6814 → 0.7281`**，`MRR@10` `0.4563 → 0.5295` |
 
-*\* 所有提升均具有统计显著性（`95%` bootstrap 置信区间严格大于 `0`），并且在主数据集和域外数据集的**每一个数据集**上都是正向提升（零回退）。FreshStack 中有一条 72 KB 的查询（`000549`）在两组中都超出了重排序器的上下文上限（实际评测 `100/101`）。完整的逐数据集、全指标报告（`nDCG@10`、`R@10`、`R@30`、`Pool R@40`、`MRR@10`、零命中率及组件归因）见 [docs/guides/benchmark-results.md](docs/guides/benchmark-results.md)。*
+*\* 所有提升均具有统计显著性（`95%` bootstrap 置信区间严格大于 `0`），并且在主数据集和域外数据集的**每一个数据集**上都是正向提升（零回退）。FreshStack 中有一条 72 KB 的查询（`000549`）在两组中都超出了重排序器的上下文上限（实际评测 `100/101`）。完整的逐数据集、全指标报告（`nDCG@10`、`R@10`、`R@30`、`Pool R@40`、`MRR@10`、零命中率及组件归因）见 [docs/guides/benchmark-results.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md)。*
 
 <details>
 <summary>逐数据集明细（主数据集 Main-3 与域外 OOD-2）及组件消融</summary>
@@ -94,13 +94,13 @@ flowchart LR
 
 ```sh
 # 全局安装
-npm install -g qmde
+npm install -g @bingshuoguo/qmde
 # 或
-bun install -g qmde
+bun install -g @bingshuoguo/qmde
 
 # 也可以不安装直接运行
-npx qmde --help
-bunx qmde --help
+npx @bingshuoguo/qmde --help
+bunx @bingshuoguo/qmde --help
 ```
 
 ```sh
@@ -208,14 +208,14 @@ HTTP 端点：`POST /mcp`（Streamable HTTP）、`POST /query`（别名 `/search
 
 ### SDK / 库用法
 
-完整的 API、类型和生命周期说明见 [docs/guides/sdk.md](docs/guides/sdk.md)。
+完整的 API、类型和生命周期说明见 [docs/guides/sdk.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md)。
 
 ```sh
-npm install qmde
+npm install @bingshuoguo/qmde
 ```
 
 ```typescript
-import { createStore } from 'qmde'
+import { createStore } from '@bingshuoguo/qmde'
 
 const store = await createStore({
   dbPath: './my-index.sqlite',
@@ -245,7 +245,7 @@ await store.close()
 
 ## 检索与模型的工作原理
 
-索引/嵌入流程、Smart/AST 分块权重及完整打分细节见 [docs/guides/architecture.md](docs/guides/architecture.md)。
+索引/嵌入流程、Smart/AST 分块权重及完整打分细节见 [docs/guides/architecture.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md)。
 
 ### 混合检索流程（`qmde query`）
 
@@ -275,7 +275,7 @@ await store.close()
 | **重排序（Rerank）** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **生成（查询扩展）** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言/CJK 语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
+可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言/CJK 语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
 
 ---
 
@@ -361,7 +361,7 @@ qmde query "dependency injection" -c notes --filter '{
 }'
 ```
 
-支持的 AST 运算符：`and`、`or`、`not`、`eq`、`ne`、`gt`、`gte`、`lt`、`lte`、`in`、`nin`、`all`、`contains`、`prefix`、`suffix`、`type`、`exists`（字符串条件还可加上 `"caseInsensitive": true`）。过滤严格在 RRF 融合和重排序之前执行。完整的类型语义、发现分页以及 SDK/MCP 示例见 [docs/guides/metadata.md](docs/guides/metadata.md)。
+支持的 AST 运算符：`and`、`or`、`not`、`eq`、`ne`、`gt`、`gte`、`lt`、`lte`、`in`、`nin`、`all`、`contains`、`prefix`、`suffix`、`type`、`exists`（字符串条件还可加上 `"caseInsensitive": true`）。过滤严格在 RRF 融合和重排序之前执行。完整的类型语义、发现分页以及 SDK/MCP 示例见 [docs/guides/metadata.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md)。
 
 ### 文档获取与维护
 
@@ -402,13 +402,13 @@ qmde bench finetune/benchmarks/qmd-expansion-scifact-v1 \
   --model hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf
 ```
 
-训练、蒸馏及实验记录见 [`finetune/README.md`](finetune/README.md) 和 [`finetune/SFT-EXPERIMENT-ARCHIVE.md`](finetune/SFT-EXPERIMENT-ARCHIVE.md)。旧版 v1 fixture 以及 v2 完整的失败/校验语义见 [docs/guides/benchmarking.md](docs/guides/benchmarking.md)。
+训练、蒸馏及实验记录见 [`finetune/README.md`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/finetune/README.md) 和 [`finetune/SFT-EXPERIMENT-ARCHIVE.md`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/finetune/SFT-EXPERIMENT-ARCHIVE.md)。旧版 v1 fixture 以及 v2 完整的失败/校验语义见 [docs/guides/benchmarking.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md)。
 
 ---
 
 ## 配置、存储与环境变量
 
-完整的 `index.yml` schema、仓库内 `.qmd` 配置的信任模型、嵌入内存控制、终端 OSC 8 编辑器链接、`--explain` 输出以及 MCP HTTP 安全细节，见 [docs/guides/configuration.md](docs/guides/configuration.md)。
+完整的 `index.yml` schema、仓库内 `.qmd` 配置的信任模型、嵌入内存控制、终端 OSC 8 编辑器链接、`--explain` 输出以及 MCP HTTP 安全细节，见 [docs/guides/configuration.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md)。
 
 ### `index.yml`（`~/.config/qmd/index.yml`）
 
@@ -450,12 +450,12 @@ collections:
 
 ### 完整指南
 
-- [SDK 与库参考](docs/guides/sdk.md)——`createStore()` 的完整模式、检索/获取/集合/上下文/元数据方法、TypeScript 类型及工具函数。
-- [元数据过滤与发现](docs/guides/metadata.md)——带类型的 frontmatter schema、AST 语义、发现分页及混合类型处理。
-- [配置、信任与输出](docs/guides/configuration.md)——完整的 `index.yml` 参考、更新钩子、本地 `.qmd` 信任模型、批量内存调优、OSC 8 编辑器链接、`--explain` 以及 MCP HTTP 安全。
-- [架构与检索内部机制](docs/guides/architecture.md)——Smart/AST 分块、Soft-MSM BM25 公式、VH-SFT Profile D 契约、RRF + Rank Fusion 以及 SQLite schema。
-- [基准测试指南](docs/guides/benchmarking.md)——旧版 v1 fixture 与标准 Qrels v2 的可复现评测流程。
-- [正面对比基准结果](docs/guides/benchmark-results.md)——上游 `tobi/qmd` 与 `qmde` 在 5 个数据集上的全指标对比（`search`、`query --no-rerank`、`query` 及组件归因）。
+- [SDK 与库参考](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md)——`createStore()` 的完整模式、检索/获取/集合/上下文/元数据方法、TypeScript 类型及工具函数。
+- [元数据过滤与发现](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md)——带类型的 frontmatter schema、AST 语义、发现分页及混合类型处理。
+- [配置、信任与输出](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md)——完整的 `index.yml` 参考、更新钩子、本地 `.qmd` 信任模型、批量内存调优、OSC 8 编辑器链接、`--explain` 以及 MCP HTTP 安全。
+- [架构与检索内部机制](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md)——Smart/AST 分块、Soft-MSM BM25 公式、VH-SFT Profile D 契约、RRF + Rank Fusion 以及 SQLite schema。
+- [基准测试指南](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md)——旧版 v1 fixture 与标准 Qrels v2 的可复现评测流程。
+- [正面对比基准结果](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md)——上游 `tobi/qmd` 与 `qmde` 在 5 个数据集上的全指标对比（`search`、`query --no-rerank`、`query` 及组件归因）。
 
 ---
 
@@ -463,4 +463,4 @@ collections:
 
 QMD Enhanced 是基于 Tobi Lütke 的 [tobi/qmd](https://github.com/tobi/qmd) 演进而来的独立分支。与本发行版相关的问题和 Pull Request 请提交至 [bingshuoguo/qmd-enhanced](https://github.com/bingshuoguo/qmd-enhanced/issues)。
 
-基于 [MIT License](LICENSE) 发布。
+基于 [MIT License](https://github.com/bingshuoguo/qmd-enhanced/blob/main/LICENSE) 发布。

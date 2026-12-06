@@ -114,10 +114,10 @@ if (sourceAllowed && existsSync(resolve(pkgDir, ".git")) && existsSync(tsEntry))
 }
 
 if (!useSourceMode && !existsSync(jsEntry)) {
-  console.error(`qmd is not built: missing ${jsEntry}`);
+  console.error(`qmde is not built: missing ${jsEntry}`);
   console.error("Run: bun install && bun run build");
   console.error("Or:  npm install && npm run build");
-  console.error("After building, run: qmd doctor");
+  console.error("After building, run: qmde doctor");
   process.exit(1);
 }
 
@@ -200,7 +200,7 @@ if (runtimeAlreadySelected) {
 
   child.on("error", (err) => {
     const name = useSourceMode ? sourceRunner : runnerName;
-    console.error(`qmd: failed to launch ${name}: ${err.message}`);
+    console.error(`qmde: failed to launch ${name}: ${err.message}`);
     process.exit(1);
   });
 }

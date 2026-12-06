@@ -1,7 +1,7 @@
 exit: 0
 --- stderr ---
 --- stdout ---
-Usage: qmd collection <command> [options]
+Usage: qmde collection <command> [options]
 
 Commands:
   list                      List all collections
@@ -21,10 +21,10 @@ Commands:
   exclude <name>            Exclude from default queries
 
 Examples:
-  qmd collection add ~/notes --name notes
-  qmd collection add ~/notes --name notes --mask 'a.md,journals/*.md'
-  qmd collection update-cmd brain 'git pull'
-  qmd collection exclude archive
-  qmd collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}'
-  qmd collection metadata notes --match '{"field":"value","operator":"eq","value":"docs-team"}'
-  qmd collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'
+  qmde collection add ~/notes --name notes
+  qmde collection add ~/notes --name notes --mask 'a.md,journals/*.md'
+  qmde collection update-cmd brain 'git pull'
+  qmde collection exclude archive
+  qmde collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}'
+  qmde collection metadata notes --match '{"field":"value","operator":"eq","value":"docs-team"}'
+  qmde collection metadata notes --match '{"field":"key","operator":"eq","value":"topics"}' --filter '{"field":"status","operator":"eq","value":"published"}'

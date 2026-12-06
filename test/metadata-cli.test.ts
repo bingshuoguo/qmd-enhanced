@@ -393,7 +393,7 @@ describe("qmd collection metadata", () => {
     expect(stdout).toBe([
       "filter: 1 of 6 documents",
       "",
-      "No metadata matches. Run 'qmd collection metadata' without --match or --filter to see which keys exist.",
+      "No metadata matches. Run 'qmde collection metadata' without --match or --filter to see which keys exist.",
       "",
     ].join("\n"));
   }, 30000);
@@ -471,7 +471,7 @@ describe("qmd collection metadata", () => {
       const result = await runQmd(["collection", "metadata", "notes", ...flags]);
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("is not supported by 'qmd collection metadata'");
+      expect(result.stderr).toContain("is not supported by 'qmde collection metadata'");
       expect(result.stderr).toContain("Use the SDK, MCP metadata tool, or POST /metadata for structured output");
     }
     const result = await runQmd(["collection", "metadata", "notes", "--format", "cli"]);
@@ -482,12 +482,12 @@ describe("qmd collection metadata", () => {
   test("points the search window flags at the discovery ones", async () => {
     const n = await runQmd(["collection", "metadata", "notes", "-n", "3"]);
     expect(n.exitCode).toBe(1);
-    expect(n.stderr).toContain("-n is not an option of 'qmd collection metadata'");
+    expect(n.stderr).toContain("-n is not an option of 'qmde collection metadata'");
     expect(n.stderr).toContain("Use --value-limit <n> for values per key, or --key-limit <n> for keys");
 
     const all = await runQmd(["collection", "metadata", "notes", "--all"]);
     expect(all.exitCode).toBe(1);
-    expect(all.stderr).toContain("--all is not an option of 'qmd collection metadata'");
+    expect(all.stderr).toContain("--all is not an option of 'qmde collection metadata'");
     expect(all.stderr).toContain("Use --all-values, --all-keys, or both");
   }, 30000);
 });
@@ -507,11 +507,11 @@ describe("metadata in collection list, show, and status", () => {
     expect(metadataSection).toBe([
       "  Metadata: 6 keys, 5 of 6 documents",
       "    status    string           5 docs   3 distinct  draft (2), published (2), archived (1)",
-      `    priority  number | string  3 docs   3 distinct  types disagree, see: qmd collection metadata notes --match '{"field":"key","operator":"eq","value":"priority"}'`,
+      `    priority  number | string  3 docs   3 distinct  types disagree, see: qmde collection metadata notes --match '{"field":"key","operator":"eq","value":"priority"}'`,
       "    topics    string[]         2 docs  13 distinct  typescript (2), agents (1), architecture (1), ...",
       "    owner     string           1 doc    1 distinct",
       "    reviewed  boolean          1 doc    1 distinct  false 1",
-      "    1 more key, see 'qmd collection metadata notes'",
+      "    1 more key, see 'qmde collection metadata notes'",
       "",
     ].join("\n"));
   }, 30000);
@@ -519,7 +519,7 @@ describe("metadata in collection list, show, and status", () => {
   test("status summarizes metadata and points at the drill-down", async () => {
     const { stdout, exitCode } = await runQmd(["status"]);
     expect(exitCode).toBe(0);
-    expect(stdout).toContain("  Metadata: 6 keys across 5 files (explore with 'qmd collection metadata')\n");
+    expect(stdout).toContain("  Metadata: 6 keys across 5 files (explore with 'qmde collection metadata')\n");
   }, 30000);
 
   test("warns about pending extraction only within the collections the command reads", async () => {

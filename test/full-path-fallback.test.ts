@@ -117,7 +117,7 @@ describe("--full-path fallback for unresolvable results", () => {
     expect(unresolved!.docid).toMatch(/^#[a-f0-9]{6}$/);
 
     expect(hasFullPathWarning(stderr)).toBe(true);
-    expect(stderr).toContain("qmd update");
+    expect(stderr).toContain("qmde update");
   });
 
   test("search --format csv always emits the docid column", async () => {

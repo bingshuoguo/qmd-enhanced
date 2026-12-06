@@ -1,7 +1,7 @@
 exit: 0
 --- stderr ---
 --- stdout ---
-Usage: qmd skill <show|install> [options]
+Usage: qmde skill <show|install> [options]
 
 Commands:
   show                 Print the QMD skill

@@ -89,7 +89,7 @@ describe("qmd update with a checked-in .qmd config", () => {
 
     expect(existsSync(markerPath)).toBe(false);
     expect(result.stdout).toContain("defines update commands");
-    expect(result.stdout).toContain("qmd trust");
+    expect(result.stdout).toContain("qmde trust");
     // The caller asked for an index refresh; they get one.
     expect(result.stdout).toContain("Indexed: 1 new");
     expect(result.exitCode).toBe(0);

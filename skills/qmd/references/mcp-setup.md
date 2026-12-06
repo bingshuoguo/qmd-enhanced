@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-npm install -g qmde
+npm install -g @bingshuoguo/qmde
 qmde collection add ~/path/to/markdown --name myknowledge
 qmde embed
 ```

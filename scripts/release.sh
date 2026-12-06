@@ -119,13 +119,19 @@ sed 's/"version": "[^"]*"/"version": "'"$NEW"'"/' \
 grep -qF "\"version\": \"$NEW\"" .claude-plugin/marketplace.json.tmp
 mv .claude-plugin/marketplace.json.tmp .claude-plugin/marketplace.json
 
-git add package.json CHANGELOG.md .claude-plugin/marketplace.json
+# Keep the packaged qmd skill metadata version in lockstep too.
+sed 's/^  version: "[^"]*"$/  version: "'"$NEW"'"/' \
+  skills/qmd/SKILL.md > skills/qmd/SKILL.md.tmp
+grep -qF "  version: \"$NEW\"" skills/qmd/SKILL.md.tmp
+mv skills/qmd/SKILL.md.tmp skills/qmd/SKILL.md
+
+git add package.json CHANGELOG.md .claude-plugin/marketplace.json skills/qmd/SKILL.md
 git commit -m "release: v$NEW"
 git tag -a "v$NEW" -m "v$NEW"
 
 echo ""
 echo "Created commit and tag v$NEW"
 echo ""
-echo "Next: push to trigger the publish workflow"
+echo "Next: push main and only this release tag (avoid --tags)"
 echo ""
-echo "  git push origin main --tags"
+echo "  git push origin main v$NEW"

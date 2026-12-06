@@ -86,8 +86,8 @@ describe("benchSummaryAllZero", () => {
 
 describe("allZeroBenchWarning", () => {
   test("points at qmd ls for the fixture collection", () => {
-    expect(allZeroBenchWarning("eval-docs")).toContain("qmd ls eval-docs");
-    expect(allZeroBenchWarning()).toContain("qmd ls");
+    expect(allZeroBenchWarning("eval-docs")).toContain("qmde ls eval-docs");
+    expect(allZeroBenchWarning()).toContain("qmde ls");
   });
 });
 
@@ -201,7 +201,7 @@ describe("runBenchmark collection guard", () => {
       });
       expect(result.summary.bm25?.avg_recall).toBe(0);
       expect(stderr.join("")).toContain("All benchmark scores were 0.00");
-      expect(stderr.join("")).toContain("qmd ls docs");
+      expect(stderr.join("")).toContain("qmde ls docs");
     } finally {
       process.stderr.write = origWrite;
     }

@@ -15,7 +15,7 @@
 			"repository": "https://github.com/bingshuoguo/qmd-enhanced",
 			"license": "MIT",
 			"keywords": ["markdown", "search", "qmd", "qmde", "qmd-enhanced"],
-			"skills": ["./qmd", "./release"],
+			"skills": ["./qmd"],
 			"mcpServers": {
 				"qmde": {
 					"command": "qmde",

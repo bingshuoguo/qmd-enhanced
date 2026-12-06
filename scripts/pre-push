@@ -41,7 +41,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     exit 1
   fi
 
-  if ! grep -q "^## \[$VERSION\] - " CHANGELOG.md; then
+  if ! sed '/^## Upstream History/q' CHANGELOG.md | grep -q "^## \[$VERSION\] - "; then
     echo >&2 "ABORT: CHANGELOG.md has no entry for [$VERSION]"
     echo >&2 "Expected: ## [$VERSION] - $(date +%Y-%m-%d)"
     exit 1

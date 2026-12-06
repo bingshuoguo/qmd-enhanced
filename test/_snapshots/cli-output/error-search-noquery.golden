@@ -1,4 +1,4 @@
 exit: 1
 --- stderr ---
-Usage: qmd search [options] <query>
+Usage: qmde search [options] <query>
 --- stdout ---

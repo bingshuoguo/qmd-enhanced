@@ -515,10 +515,10 @@ function validateGgufFile(filePath: string, modelUri: string): void {
       `Model: ${modelUri}\n` +
       `Path:  ${filePath}\n\n` +
       `To fix this, either:\n` +
-      `  1. Try a HuggingFace mirror:  HF_ENDPOINT=https://hf-mirror.com qmd embed\n` +
+      `  1. Try a HuggingFace mirror:  HF_ENDPOINT=https://hf-mirror.com qmde embed\n` +
       `  2. Download the model manually and set the env var, e.g.:\n` +
-      `       QMD_EMBED_MODEL=/path/to/model.gguf qmd embed\n\n` +
-      `Note: 'qmd search' works without any model downloads.`
+      `       QMD_EMBED_MODEL=/path/to/model.gguf qmde embed\n\n` +
+      `Note: 'qmde search' works without any model downloads.`
     );
   }
 
@@ -1134,7 +1134,7 @@ export class LlamaCpp implements LLM {
       if (llama.gpu === false && !noGpuAccelerationWarningShown) {
         noGpuAccelerationWarningShown = true;
         process.stderr.write(
-          "QMD Warning: no GPU acceleration, running on CPU (slow). Run 'qmd doctor' for device diagnostics.\n"
+          "QMD Warning: no GPU acceleration, running on CPU (slow). Run 'qmde doctor' for device diagnostics.\n"
         );
       }
       this.llama = llama;

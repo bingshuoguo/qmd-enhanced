@@ -2,9 +2,18 @@
 
 ## [Unreleased]
 
+Initial public release of **QMD Enhanced (`@bingshuoguo/qmde`)**, an independent enhanced distribution evolved from [tobi/qmd](https://github.com/tobi/qmd) (`v2.8.3` / `v2.9.0` lineage). `@bingshuoguo/qmde` publishes under its own `0.x` version line and CLI binary (`qmde`) so it coexists cleanly with upstream `qmd` while remaining 100% compatible with existing `~/.config/qmd` and `~/.cache/qmd` indexes.
+
+### Highlights vs Upstream `tobi/qmd`
+
+- **Soft-MSM BM25 & adaptive RRF weight**: stopword filtering, narrowed prefix wildcards, soft minimum-should-match multi-term rescoring with term-length coverage, and adaptive `w1` RRF weighting.
+- **v2-VH SFT query expansion**: fine-tuned `BiteCloud/qmd-query-expansion-vh-1.7B-gguf` (`Q8_0`) under the pinned Profile D contract (`hyde` + `vec` only, greedy decoding, strict grammar & natural-stop fallback).
+- **Rank Fusion reranking**: monotonic rank-based fusion (`1/(60 + rrf_rank) + 1/(60 + rerank_rank)`) replacing position-aware raw-score blending.
+- **Bench v2 & architecture hardening**: canonical qrels evaluation (`nDCG@10`, `MRR@10`, `R@1..30`), isolated per-store SDK config sources, per-`LlamaCpp` session leases, and HTTP MCP request body caps.
+
 ### Changed
 
-- **Breaking:** the default query-expansion model is now the v2-VH SFT
+- **Relative to upstream `tobi/qmd` default model:** the default query-expansion model is now the v2-VH SFT
   (`qmd-query-expansion-vh-1.7B`, Q8_0, ~1.8GB download instead of ~1.1GB), and
   the expansion prompt, grammar, empty system prompt, and greedy decoding are
   fixed to the format it was trained and evaluated on
@@ -500,6 +509,10 @@
   across all 6 output formats). Two test suites that kept silent copies of
   CLI internals (`filterByCollections`, `parseStructuredQuery`) now import
   the real implementations from `src/cli/commands/search.js`.
+
+## Upstream History (`tobi/qmd`)
+
+Entries below (`2.8.3` and earlier) are historical release notes inherited from upstream [tobi/qmd](https://github.com/tobi/qmd) prior to `qmde` starting its independent `0.1.0` version line.
 
 ## [2.8.3] - 2026-08-16
 
