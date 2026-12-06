@@ -21,6 +21,10 @@
 
 ### Fixed
 
+- SDK stores keep their own config source: two stores open in one process no
+  longer overwrite each other's YAML/inline write-through target, and closing
+  one no longer resets the other's. Closing an MCP or bench store also no
+  longer resets the CLI's project-local `.qmd` config source.
 - Session leases are tracked per `LlamaCpp` instance, so a store's idle timer
   no longer unloads models during `store.embed()` or `qmd embed`. SDK
   `search`, `searchVector`, and `expandQuery` hold a lease too. Idle unload
