@@ -1165,6 +1165,11 @@ export class LlamaCpp implements LLM {
     return this.generateModelUri;
   }
 
+  /** See JevReranker.scoresDependOnCandidateSet; local rerankers score each document independently. */
+  get rerankScoresDependOnCandidateSet(): boolean {
+    return this.jevReranker?.scoresDependOnCandidateSet ?? false;
+  }
+
   get rerankModelName(): string {
     return this.jevReranker?.modelName ?? this.rerankModelUri;
   }

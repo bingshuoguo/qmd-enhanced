@@ -47,6 +47,10 @@ complete `2.9.0` notes.
   claims between concurrent starters.
 - Security: MCP stdio and HTTP startup enforce project-local config trust
   before selecting models.
+- Cache `choice`-style remote rerank scores per ordered candidate list. They
+  were cached per document, so a later query with a different candidate list
+  reused scores from another distribution (after `[A]`, `[A, B]` scored both
+  as `1` without a request).
 
 ## [0.1.0] - 2026-12-06
 

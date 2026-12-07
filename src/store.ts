@@ -3578,6 +3578,8 @@ export type CacheKeyBody = {
   model?: string;
   chunk?: string;
   file?: string;
+  /** Digest of the ordered candidate list, for scores relative to that list. */
+  candidates?: string;
 };
 
 export function getCacheKey(url: string, body: CacheKeyBody): string {
@@ -6397,6 +6399,17 @@ export async function rerank(query: string, documents: { file: string; text: str
   // reuse another model's cache entries (#764).
   const cacheModel = llm.rerankModelName ?? model;
 
+  // A choice-style reranker returns one distribution over the ordered
+  // candidate list. Such a score is cached under that exact list, and a call
+  // is served from cache only when every candidate is: scoring just the
+  // missing ones would rank them against a different, smaller list.
+  const candidateSet = llm.rerankScoresDependOnCandidateSet === true
+    ? createHash("sha256").update(JSON.stringify([...new Set(documents.map(doc => doc.text))])).digest("hex")
+    : undefined;
+  const rerankCacheKey = (chunk: string): string => candidateSet === undefined
+    ? getCacheKey("rerank", { query: rerankQuery, model: cacheModel, chunk })
+    : getCacheKey("rerank", { query: rerankQuery, model: cacheModel, chunk, candidates: candidateSet });
+
   const cachedResults: Map<string, number> = new Map();
   const uncachedDocsByChunk: Map<string, RerankDocument> = new Map();
 
@@ -6406,13 +6419,22 @@ export async function rerank(query: string, documents: { file: string; text: str
   // File path is excluded from the new cache key because the reranker score
   // depends on the chunk content, not where it came from.
   for (const doc of documents) {
-    const cacheKey = getCacheKey("rerank", { query: rerankQuery, model: cacheModel, chunk: doc.text });
+    const cacheKey = rerankCacheKey(doc.text);
     const legacyCacheKey = getCacheKey("rerank", { query, file: doc.file, model: cacheModel, chunk: doc.text });
-    const cached = getCachedResult(db, cacheKey) ?? getCachedResult(db, legacyCacheKey);
+    const cached = getCachedResult(db, cacheKey)
+      ?? (candidateSet === undefined ? getCachedResult(db, legacyCacheKey) : null);
     if (cached !== null) {
       cachedResults.set(doc.text, parseFloat(cached));
     } else {
       uncachedDocsByChunk.set(doc.text, { file: doc.file, text: doc.text });
+    }
+  }
+
+  if (candidateSet !== undefined && uncachedDocsByChunk.size > 0) {
+    cachedResults.clear();
+    uncachedDocsByChunk.clear();
+    for (const doc of documents) {
+      if (!uncachedDocsByChunk.has(doc.text)) uncachedDocsByChunk.set(doc.text, { file: doc.file, text: doc.text });
     }
   }
 
@@ -6431,8 +6453,7 @@ export async function rerank(query: string, documents: { file: string; text: str
       for (const result of rerankResult.results) {
         signal?.throwIfAborted();
         const chunk = uncachedDocs[result.index]!.text;
-        const cacheKey = getCacheKey("rerank", { query: rerankQuery, model: cacheModel, chunk });
-        setCachedResult(db, cacheKey, result.score.toString());
+        setCachedResult(db, rerankCacheKey(chunk), result.score.toString());
         cachedResults.set(chunk, result.score);
       }
       signal?.throwIfAborted();

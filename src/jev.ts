@@ -176,6 +176,14 @@ export class JevReranker {
   private readonly options: Readonly<JevRerankOptions>;
   readonly modelName: string;
 
+  /**
+   * True for the choice style: one probability distribution over the whole
+   * ordered candidate list, so a score is only meaningful for that exact list.
+   */
+  get scoresDependOnCandidateSet(): boolean {
+    return this.style === "choice";
+  }
+
   constructor(uri: string, options: JevRerankOptions = {}) {
     this.target = parseDecisionModelUri(uri);
     this.model = this.target.modelId;
