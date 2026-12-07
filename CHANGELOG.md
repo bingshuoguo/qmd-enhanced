@@ -51,6 +51,9 @@ complete `2.9.0` notes.
   were cached per document, so a later query with a different candidate list
   reused scores from another distribution (after `[A]`, `[A, B]` scored both
   as `1` without a request).
+- Stop a command processor's child process when the caller's signal aborts.
+  The abort handler was never registered, so the child ran until its own
+  timeout.
 
 ## [0.1.0] - 2026-12-06
 
