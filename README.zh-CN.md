@@ -298,6 +298,8 @@ await store.close()
 
 可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言/CJK 语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
 
+远程模型为可选项：`models.embed` 可填 OpenAI 兼容的 API-base URI，`models.rerank` 可填 `typesafe:<model>`；详见 [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional)。上文的基准数据均在本地默认模型下测得。
+
 ---
 
 ## CLI 参考
@@ -475,6 +477,7 @@ collections:
 - [元数据过滤与发现](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md)——带类型的 frontmatter schema、AST 语义、发现分页及混合类型处理。
 - [配置、信任与输出](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md)——完整的 `index.yml` 参考、更新钩子、本地 `.qmd` 信任模型、批量内存调优、OSC 8 编辑器链接、`--explain` 以及 MCP HTTP 安全。
 - [架构与检索内部机制](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md)——Smart/AST 分块、Soft-MSM BM25 公式、VH-SFT Profile D 契约、RRF + Rank Fusion 以及 SQLite schema。
+- [Collection Processors](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/PROCESSORS.md)——通过 SDK 回调或受信任的命令，把非 Markdown 源文件转换为 Markdown 索引文档。
 - [基准测试指南](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md)——旧版 v1 fixture 与标准 Qrels v2 的可复现评测流程。
 - [正面对比基准结果](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md)——上游 `tobi/qmd` 与 `qmde` 在 5 个数据集上的全指标对比（`search`、`query --no-rerank`、`query` 及组件归因）。
 

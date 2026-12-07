@@ -20,7 +20,7 @@ import {
   insertDocument,
   insertEmbedding,
   hashContent,
-  invalidateConfigCache,
+  invalidateConfigHash,
   countActiveDocuments,
   countContentVectors,
   getLatestDocumentModifiedAt,
@@ -66,7 +66,7 @@ async function seedDoc(
   return hash;
 }
 
-describe("invalidateConfigCache", () => {
+describe("invalidateConfigHash", () => {
   test("deletes only the config_hash row", async () => {
     const config: CollectionConfig = { collections: {} };
     syncConfigToDb(db, config);
@@ -75,7 +75,7 @@ describe("invalidateConfigCache", () => {
     // An unrelated key must survive invalidation.
     db.prepare(`INSERT INTO store_config (key, value) VALUES ('other_key', 'x') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run();
 
-    invalidateConfigCache(db);
+    invalidateConfigHash(db);
 
     // No row: better-sqlite3 returns undefined, bun:sqlite returns null.
     expect(db.prepare(`SELECT value FROM store_config WHERE key = 'config_hash'`).get() ?? undefined).toBeUndefined();
@@ -86,7 +86,7 @@ describe("invalidateConfigCache", () => {
   test("forces syncConfigToDb to re-sync on next call", () => {
     const config: CollectionConfig = { collections: {} };
     syncConfigToDb(db, config);
-    invalidateConfigCache(db);
+    invalidateConfigHash(db);
     // With the hash cleared, the next sync rewrites it (i.e. it did NOT early-return).
     syncConfigToDb(db, config);
     expect(db.prepare(`SELECT value FROM store_config WHERE key = 'config_hash'`).get()).toBeTruthy();

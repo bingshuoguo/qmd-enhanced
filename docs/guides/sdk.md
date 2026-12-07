@@ -262,3 +262,14 @@ import {
 // Dispose loaded LLM contexts/models and close the SQLite connection
 await store.close()
 ```
+
+Each store owns its configuration source. `close()` rejects new SDK operations
+and waits for admitted operations before closing the database, so a stuck
+operation can delay shutdown indefinitely. Access through `store.internal`
+bypasses this lifecycle.
+
+`store.embed()` and the CLI share an exclusive per-index lock. A concurrent SDK
+call rejects with `EmbedLockBusyError`; the CLI reports that embedding is busy.
+
+Search calls accept an `AbortSignal` (`signal`) that cancels remote embedding
+and rerank stages; local inference already running may finish first.

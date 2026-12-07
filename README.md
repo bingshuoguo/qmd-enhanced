@@ -298,6 +298,8 @@ Models auto-download from Hugging Face on first use and cache in `~/.cache/qmd/m
 
 Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual/CJK corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts).
 
+Remote models are optional: `models.embed` accepts an OpenAI-compatible API-base URI and `models.rerank` accepts `typesafe:<model>`; see [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional). The benchmark numbers above were measured with the local defaults.
+
 ---
 
 ## CLI Reference
@@ -475,6 +477,7 @@ Stores `collections`, `path_contexts`, `documents`, `documents_fts` (FTS5), `con
 - [Metadata Filtering & Discovery](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/metadata.md) — Typed frontmatter schema, AST semantics, discovery pagination, and mixed-type handling.
 - [Configuration, Trust & Output](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md) — Full `index.yml` reference, update hooks, local `.qmd` trust model, batch memory tuning, OSC 8 editor links, `--explain`, and MCP HTTP security.
 - [Architecture & Retrieval Internals](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/architecture.md) — Smart/AST chunking, Soft-MSM BM25 math, VH-SFT Profile D contract, RRF + Rank Fusion, and SQLite schema.
+- [Collection Processors](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/PROCESSORS.md) — Turn non-Markdown source files into Markdown index documents through SDK callbacks or trusted commands.
 - [Benchmarking Guide](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmarking.md) — Legacy v1 fixtures and Canonical Qrels v2 reproducible evaluation workflow.
 - [Head-to-Head Benchmark Results](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/benchmark-results.md) — Full 5-dataset, all-metric comparison of upstream `tobi/qmd` vs `qmde` (`search`, `query --no-rerank`, `query`, and component attribution).
 

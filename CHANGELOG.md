@@ -2,6 +2,52 @@
 
 ## [Unreleased]
 
+Merges upstream [tobi/qmd](https://github.com/tobi/qmd) `v2.9.0` and the two
+commits after it (`86d2365..335195b`). The `qmde` retrieval pipeline (Soft-MSM
+BM25, v2-VH expansion, Rank Fusion) is kept; see upstream's changelog for the
+complete `2.9.0` notes.
+
+### Added
+
+- Per-collection document processors turn source files into Markdown index
+  documents through SDK callbacks or trusted argv commands. See
+  `docs/PROCESSORS.md` for trust, versioning and crash boundaries.
+- Optional OpenAI-compatible remote embeddings through `models.embed` API-base
+  URIs (`http[s]://host/v1#model-id`). Local GGUF defaults are unchanged.
+  Upstream #761 (thanks @epruseal).
+- Optional TypeSafe System One remote reranking through
+  `models.rerank: typesafe:<model>`, including external decision model
+  endpoints. Local models and cache keys are unchanged. Upstream #1014
+  (thanks @caseymanos), #1169.
+- SDK search calls accept an `AbortSignal`.
+
+### Changed
+
+- Update `node-llama-cpp` 3.20.0 → 3.22.3, MCP server 2.0.0 → 2.4.0,
+  `web-tree-sitter` 0.26.12 → 0.27.2, and other runtime and development
+  dependencies. CI pins Bun 1.4.4.
+- Per-store SDK config sources and per-`LlamaCpp` session leases now use
+  upstream's implementation (`CollectionConfigScope` and lifecycle leases),
+  replacing the `qmde` 0.1.0 versions of the same fixes.
+
+### Fixed
+
+- Keep local embedding inputs in a single evaluation batch so pooled embeddings
+  cover the full input (upstream #1121). Run `qmde embed --force` to refresh
+  existing vectors.
+- Serialize YAML config mutations and publish them atomically; an interrupted
+  collection rename is finished by repeating the command.
+- Share a crash-recoverable embed lock across CLI, SDK and direct embedding
+  runs, and hold it in `clearAllEmbeddings`.
+- Wait for admitted SDK operations before closing a store, and coordinate LLM
+  sessions, idle unloading and disposal so in-flight operations keep their
+  resources.
+- Bound MCP shutdown to a five-second grace period, stream MCP event responses,
+  cancel requests when clients disconnect, and coordinate daemon PID-file
+  claims between concurrent starters.
+- Security: MCP stdio and HTTP startup enforce project-local config trust
+  before selecting models.
+
 ## [0.1.0] - 2026-12-06
 
 Initial public release of **QMD Enhanced (`@bingshuoguo/qmde`)**, an independent enhanced distribution evolved from [tobi/qmd](https://github.com/tobi/qmd) (`v2.8.3` / `v2.9.0` lineage). `@bingshuoguo/qmde` publishes under its own `0.x` version line and CLI binary (`qmde`) so it coexists cleanly with upstream `qmd` while remaining 100% compatible with existing `~/.config/qmd` and `~/.cache/qmd` indexes.
