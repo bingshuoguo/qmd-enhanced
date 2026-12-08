@@ -7,7 +7,6 @@ import { spawn as nodeSpawn } from "child_process";
 import {
   MCP_DAEMON_EXIT_SECTION_BUDGET_MS,
   claimMcpDaemonPidfile,
-  mcpDaemonStateFiles,
   pidfileRecordsPid,
   readMcpDaemonPidState,
   removeMcpDaemonPidfileIfRecords,
@@ -108,7 +107,6 @@ import {
   splitGlobMask,
   DEFAULT_MULTI_GET_MAX_BYTES,
   createStore,
-  getDefaultDbPath,
   reindexCollection,
   scanWriteBatch,
   REINDEX_MAX_FILE_SIZE,
@@ -135,9 +133,9 @@ import { formatMetadataKeySummaries, formatMetadataOverview } from "../metadata-
 import type { DocumentMetadata } from "../metadata.js";
 import { parseMetadataFilter, parseMetadataMatch, type MetadataFilter, type MetadataMatch } from "../metadata-filter.js";
 import { hasVectorIndex, storedEmbedding } from "../vec-layout.js";
-import { RemoteEmbedder, isRemoteEmbedModel } from "../remote-embed.js";
-import { JevReranker, isJevModel } from "../jev.js";
-import { disposeDefaultLlamaCpp, getDefaultLlamaCpp, setDefaultLlamaCpp, LlamaCpp, withLLMSession, pullModels, DEFAULT_MODEL_CACHE_DIR, resolveEmbedModel, resolveGenerateModel, resolveRerankModel, resolveModels, inspectGgufFile, isDarwinMetalMitigationActive } from "../llm.js";
+import { isRemoteEmbedModel } from "../remote-embed.js";
+import { isJevModel } from "../jev.js";
+import { disposeDefaultLlamaCpp, getDefaultLlamaCpp, withLLMSession, pullModels, DEFAULT_MODEL_CACHE_DIR, resolveEmbedModel, resolveGenerateModel, resolveRerankModel, resolveModels, inspectGgufFile, isDarwinMetalMitigationActive } from "../llm.js";
 import {
   formatSearchResults,
   formatDocuments,
@@ -170,21 +168,47 @@ import {
   type ModelsConfig,
 } from "../collections.js";
 import {
-  decideLocalConfigGate,
-  gatedItems,
-  hasGatedItems,
   isCollectionPathInsideProject,
   isLocalConfigPath,
-  isLocalConfigTrustOptedIn,
-  isTrusted,
-  listTrusted,
-  recordTrust,
-  revokeTrust,
-  sensitiveDigest,
-  type BuiltinModels,
-  type GatedItems,
-  type SensitiveSnapshot,
 } from "../trust.js";
+import {
+  c,
+  cursor,
+  isTTY,
+  progress,
+  formatETA,
+  formatTimeAgo,
+  formatMs,
+  formatBytes,
+  renderProgressBar,
+  highlightTerms,
+  formatScore,
+  formatExplainNumber,
+} from "./term.js";
+import {
+  collectSensitiveSnapshot,
+  localConfigIsFullyTrusted,
+  trustCurrentConfig,
+  resolveLocalConfigTrust,
+  manageTrust,
+} from "./config-trust.js";
+import {
+  store,
+  getStore,
+  getDb,
+  resyncConfig,
+  closeDb,
+  getDbPath,
+  getActiveIndexName,
+  mcpDaemonPaths,
+  setIndexName,
+  ensureModelsConfiguredForCli,
+  resolveEmbedModelForCli,
+  resolveModelsForCli,
+  resolveModelsForRuntime,
+  setStoreDbPathOverride,
+} from "./context.js";
+export { resolveEmbedModelForCli, resolveGenerateModelForCli, resolveRerankModelForCli } from "./context.js";
 
 // NOTE: enableProductionMode() is intentionally NOT called at module scope here.
 // Importing this module for its exports (e.g. buildEditorUri, termLink from
@@ -192,129 +216,6 @@ import {
 // into unrelated tests that rely on the default (development) database path
 // resolution. The flag is flipped inside the CLI's main-module guard below so
 // it only fires when qmd is actually invoked as a script.
-
-// =============================================================================
-// Store/DB lifecycle (no legacy singletons in store.ts)
-// =============================================================================
-
-let store: ReturnType<typeof createStore> | null = null;
-let storeDbPathOverride: string | undefined;
-let currentIndexName = "index";
-
-function getStore(): ReturnType<typeof createStore> {
-  if (!store) {
-    const activeModels = ensureModelsConfiguredForCli();
-    let config: CollectionConfig;
-    try {
-      config = loadConfig();
-    } catch {
-      // Keep diagnostics available for invalid YAML. Valid but unsafe remote
-      // selections already failed above, outside this parse-only catch.
-      store = createStore(storeDbPathOverride);
-      return store;
-    }
-    // Untrusted project-local custom model URIs/options must not be loaded;
-    // status still displays the YAML values via resolveModelsForCli (#889).
-    const trusted = localConfigIsFullyTrusted();
-    const modelsForLlm = trusted ? activeModels : resolveModels();
-    const llm = new LlamaCpp({
-      embedModel: modelsForLlm.embed,
-      embedOptions: trusted ? config.models?.embedOptions : undefined,
-      generateModel: modelsForLlm.generate,
-      rerankModel: modelsForLlm.rerank,
-      rerankOptions: trusted ? config.models?.rerankOptions : undefined,
-    });
-    store = createStore(storeDbPathOverride);
-    // Sync YAML config into SQLite store_collections so store.ts reads from DB.
-    withConfigLocked((fresh) => syncConfigToDb(store!.db, fresh));
-    setDefaultLlamaCpp(llm);
-    store.llm = llm;
-  }
-  return store;
-}
-
-function getDb(): Database {
-  return getStore().db;
-}
-
-/** Re-sync YAML config into SQLite after CLI mutations (add/remove/rename collection, context changes) */
-function resyncConfig(): void {
-  const s = getStore();
-  withConfigLocked((config) => {
-    invalidateConfigHash(s.db);
-    syncConfigToDb(s.db, config);
-  });
-}
-
-function closeDb(): void {
-  if (store) {
-    store.close();
-    store = null;
-  }
-}
-
-function getDbPath(): string {
-  return store?.dbPath ?? storeDbPathOverride ?? getDefaultDbPath();
-}
-
-function getActiveIndexName(): string {
-  return currentIndexName;
-}
-
-function mcpDaemonPaths(): { cacheDir: string; pidPath: string; logPath: string } {
-  const cacheDir = process.env.XDG_CACHE_HOME
-    ? resolve(process.env.XDG_CACHE_HOME, "qmd")
-    : resolve(homedir(), ".cache", "qmd");
-  const { pidFile, logFile } = mcpDaemonStateFiles(getActiveIndexName());
-  return {
-    cacheDir,
-    pidPath: resolve(cacheDir, pidFile),
-    logPath: resolve(cacheDir, logFile),
-  };
-}
-
-function setIndexName(name: string | null): void {
-  let normalizedName = name;
-  // Normalize relative paths to prevent malformed database paths. Windows
-  // absolute paths (C:\..., \\server\share) are already absolute -- skip
-  // pathResolve() for those and sanitize `:` and `\` alongside `/`.
-  if (name) {
-    const isWindowsAbsolute = /^[a-zA-Z]:[\\/]/.test(name) || /^\\/.test(name);
-    if (isWindowsAbsolute || /[\\/]/.test(name)) {
-      const absolutePath = isWindowsAbsolute ? name : pathResolve(process.cwd(), name);
-      // Replace path separators with underscores to create a valid filename
-      normalizedName = absolutePath.replace(/[:\\/]+/g, '_').replace(/^_+/, '');
-    }
-  }
-  currentIndexName = normalizedName || "index";
-  storeDbPathOverride = normalizedName ? getDefaultDbPath(normalizedName) : undefined;
-  // Reset open handle so next use opens the new index
-  closeDb();
-}
-
-function ensureVecTable(_db: Database, dimensions: number): void {
-  // Store owns the DB; ignore `_db` and ensure vec table on the active store
-  getStore().ensureVecTable(dimensions);
-}
-
-// Terminal colors (respects NO_COLOR env)
-const useColor = !process.env.NO_COLOR && process.stdout.isTTY;
-const c = {
-  reset: useColor ? "\x1b[0m" : "",
-  dim: useColor ? "\x1b[2m" : "",
-  bold: useColor ? "\x1b[1m" : "",
-  cyan: useColor ? "\x1b[36m" : "",
-  yellow: useColor ? "\x1b[33m" : "",
-  green: useColor ? "\x1b[32m" : "",
-  magenta: useColor ? "\x1b[35m" : "",
-  blue: useColor ? "\x1b[34m" : "",
-};
-
-// Terminal cursor control
-const cursor = {
-  hide() { process.stderr.write('\x1b[?25l'); },
-  show() { process.stderr.write('\x1b[?25h'); },
-};
 
 type CliLifecycleWritable = {
   write(chunk: string | Uint8Array, callback?: (error?: Error | null) => void): boolean;
@@ -381,34 +282,6 @@ export async function finishSuccessfulCliCommand(options: FinishSuccessfulCliCom
   process.exitCode = 0;
 }
 
-// Ensure cursor is restored on exit
-process.on('SIGINT', () => { cursor.show(); process.exit(130); });
-process.on('SIGTERM', () => { cursor.show(); process.exit(143); });
-
-// Terminal progress bar using OSC 9;4 escape sequence (TTY only)
-const isTTY = process.stderr.isTTY;
-const progress = {
-  set(percent: number) {
-    if (isTTY) process.stderr.write(`\x1b]9;4;1;${Math.round(percent)}\x07`);
-  },
-  clear() {
-    if (isTTY) process.stderr.write(`\x1b]9;4;0\x07`);
-  },
-  indeterminate() {
-    if (isTTY) process.stderr.write(`\x1b]9;4;3\x07`);
-  },
-  error() {
-    if (isTTY) process.stderr.write(`\x1b]9;4;2\x07`);
-  },
-};
-
-// Format seconds into human-readable ETA
-function formatETA(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
-
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {
@@ -466,30 +339,6 @@ function computeDisplayPath(
   return filepath;
 }
 
-
-function formatTimeAgo(date: Date): string {
-  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
-function formatMs(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
 function sameDirectory(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
@@ -512,7 +361,7 @@ function initLocalIndex(): void {
 
   mkdirSync(qmdDir, { recursive: true });
   setConfigSource({ configPath });
-  storeDbPathOverride = dbPath;
+  setStoreDbPathOverride(dbPath);
   closeDb();
 
   if (!existsSync(configPath)) {
@@ -769,204 +618,6 @@ async function showStatus(): Promise<void> {
   }
 
   closeDb();
-}
-
-function builtinModels(): BuiltinModels {
-  return {
-    embed: DEFAULT_EMBED_MODEL,
-    rerank: DEFAULT_RERANK_MODEL,
-    generate: DEFAULT_QUERY_MODEL,
-  };
-}
-
-/**
- * Gated surface of the active YAML: hooks, collection paths, models.
- * Read from the YAML rather than the synced SQLite copy so `qmd trust`
- * and `qmd update` always digest the same set.
- */
-function collectSensitiveSnapshot(): SensitiveSnapshot {
-  const config = loadConfig();
-  return {
-    processors: Object.entries(config.collections ?? {})
-      .filter(([, col]) => col.processor !== undefined)
-      .map(([collection, col]) => ({ collection, spec: col.processor! })),
-    hooks: Object.entries(config.collections ?? {})
-      .filter(([, col]) => !!col.update)
-      .map(([name, col]) => ({ collection: name, command: col.update! })),
-    paths: Object.entries(config.collections ?? {}).map(([name, col]) => ({
-      collection: name,
-      path: col.path,
-    })),
-    models: {
-      embed: config.models?.embed,
-      embedOptions: config.models?.embedOptions,
-      rerank: config.models?.rerank,
-      rerankOptions: config.models?.rerankOptions,
-      generate: config.models?.generate,
-    },
-  };
-}
-
-function localConfigDigest(configPath: string, snapshot: SensitiveSnapshot): string {
-  return sensitiveDigest(snapshot, configPath, builtinModels());
-}
-
-function localConfigGated(configPath: string, snapshot: SensitiveSnapshot): GatedItems {
-  return gatedItems(configPath, snapshot, builtinModels());
-}
-
-/** True when this process may use the local config's gated fields. */
-function localConfigIsFullyTrusted(): boolean {
-  const configPath = getConfigPath();
-  if (!isLocalConfigPath(configPath)) return true;
-  if (isLocalConfigTrustOptedIn()) return true;
-  const snapshot = collectSensitiveSnapshot();
-  const gated = localConfigGated(configPath, snapshot);
-  if (!hasGatedItems(gated)) return true;
-  return isTrusted(configPath, localConfigDigest(configPath, snapshot));
-}
-
-/** Record the active config's current gated set as approved. */
-function trustCurrentConfig(): void {
-  const configPath = getConfigPath();
-  if (!isLocalConfigPath(configPath)) return;
-  recordTrust(configPath, localConfigDigest(configPath, collectSensitiveSnapshot()));
-}
-
-/** Ask the user a yes/no question. Only called when stdin and stdout are TTYs. */
-async function confirmOnTty(question: string): Promise<boolean> {
-  const { createInterface } = await import("node:readline/promises");
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(question)).trim().toLowerCase();
-    return answer === "y" || answer === "yes";
-  } finally {
-    rl.close();
-  }
-}
-
-function printGatedItems(gated: GatedItems): void {
-  if (gated.processors?.length) console.log(`${c.yellow}Collection processor commands require approval: ${gated.processors.map(p => p.collection).join(", ")}${c.reset}`);
-  if (gated.rerankOptions !== undefined) {
-    console.log(`${c.yellow}Custom remote rerank options (revision/credential variable name)${c.reset}`);
-  }
-  if (gated.embedOptions !== undefined) {
-    console.log(`${c.yellow}Custom remote embedding options (dimensions/revision/credential variable name)${c.reset}`);
-  }
-  if (gated.hooks.length > 0) {
-    console.log(`${c.yellow}This project's config defines update commands:${c.reset}`);
-    for (const hook of gated.hooks) {
-      console.log(`  ${c.bold}${hook.collection}${c.reset}: ${hook.command}`);
-    }
-  }
-  if (gated.paths.length > 0) {
-    console.log(`${c.yellow}Collection paths outside this project:${c.reset}`);
-    for (const item of gated.paths) {
-      console.log(`  ${c.bold}${item.collection}${c.reset}: ${item.path}`);
-    }
-  }
-  if (gated.models.length > 0) {
-    console.log(`${c.yellow}Custom models:${c.reset}`);
-    for (const item of gated.models) {
-      console.log(`  ${c.bold}${item.slot}${c.reset}: ${item.uri}`);
-    }
-  }
-}
-
-/**
- * Decide whether this run may use gated fields from a project-local config
- * (update hooks, out-of-project collection paths, custom model URIs).
- * Returns false when those must be skipped — in-project indexing still
- * proceeds, since that is what the caller asked for.
- */
-async function resolveLocalConfigTrust(): Promise<boolean> {
-  const configPath = getConfigPath();
-  const snapshot = collectSensitiveSnapshot();
-  const gated = localConfigGated(configPath, snapshot);
-  if (!hasGatedItems(gated)) return true;
-
-  const decision = decideLocalConfigGate({
-    configPath,
-    snapshot,
-    builtins: builtinModels(),
-    isInteractive: !!process.stdin.isTTY && !!process.stdout.isTTY,
-  });
-
-  if (decision.action === "run") return true;
-
-  printGatedItems(gated);
-  console.log(`${c.dim}Config that came with a checkout is not trusted by default.${c.reset}`);
-
-  if (decision.action === "skip") {
-    console.log(`${c.yellow}Skipping them — no terminal to confirm on. Indexing of this project continues.${c.reset}`);
-    console.log(`${c.dim}Approve with 'qmde trust', or set QMD_TRUST_LOCAL_CONFIG=1 for unattended runs.${c.reset}\n`);
-    return false;
-  }
-
-  const approved = await confirmOnTty("Trust this project's .qmd config? [y/N] ");
-  if (!approved) {
-    console.log(`${c.yellow}Skipped. Indexing of this project continues.${c.reset}\n`);
-    return false;
-  }
-  recordTrust(configPath, decision.digest);
-  console.log(`${c.green}Trusted ${configPath}.${c.reset} ${c.dim}Editing a hook, path, or model will ask again.${c.reset}\n`);
-  return true;
-}
-
-/**
- * `qmd trust [list|revoke]` — approve, inspect or drop the approval for
- * the project-local config in scope (hooks, out-of-project paths, custom models).
- */
-function manageTrust(subcommand?: string): void {
-  const configPath = getConfigPath();
-
-  if (subcommand === "list") {
-    const records = listTrusted();
-    if (records.length === 0) {
-      console.log(`${c.dim}No trusted project configs.${c.reset}`);
-      return;
-    }
-    for (const record of records) {
-      console.log(`${record.path} ${c.dim}(trusted ${record.trustedAt})${c.reset}`);
-    }
-    return;
-  }
-
-  if (subcommand === "revoke") {
-    if (!isLocalConfigPath(configPath)) {
-      console.log(`${c.dim}No project-local .qmd config in scope — ${configPath} is your own config and is never gated.${c.reset}`);
-      console.log(`${c.dim}Run this from inside the project, or see 'qmde trust list'.${c.reset}`);
-      return;
-    }
-    if (revokeTrust(configPath)) {
-      console.log(`${c.green}✓ Revoked trust for ${configPath}${c.reset}`);
-    } else {
-      console.log(`${c.dim}${configPath} was not trusted.${c.reset}`);
-    }
-    return;
-  }
-
-  if (subcommand) {
-    console.error(`Usage: qmde trust [list|revoke]`);
-    process.exit(1);
-  }
-
-  if (!isLocalConfigPath(configPath)) {
-    console.log(`${c.dim}${configPath} is your own config — it is never gated. Nothing to trust.${c.reset}`);
-    return;
-  }
-
-  const snapshot = collectSensitiveSnapshot();
-  const gated = localConfigGated(configPath, snapshot);
-  if (!hasGatedItems(gated)) {
-    console.log(`${c.dim}${configPath} defines no update commands, out-of-project collection paths, or custom models. Nothing to trust.${c.reset}`);
-    return;
-  }
-
-  printGatedItems(gated);
-  recordTrust(configPath, localConfigDigest(configPath, snapshot));
-  console.log(`${c.green}✓ Trusted ${configPath}${c.reset}`);
-  console.log(`${c.dim}Editing a hook, out-of-project path, or custom model will ask again. Revoke with 'qmde trust revoke'.${c.reset}`);
 }
 
 async function updateCollections(): Promise<void> {
@@ -2379,13 +2030,6 @@ function reportSkippedReads(skippedFiles: { file: string; code: string }[]): voi
   if (unreadable) console.warn(`Skipped ${unreadable} unreadable file(s)`);
 }
 
-function renderProgressBar(percent: number, width: number = 30): string {
-  const filled = Math.round((percent / 100) * width);
-  const empty = width - filled;
-  const bar = "█".repeat(filled) + "░".repeat(empty);
-  return bar;
-}
-
 function parseEmbedBatchOption(name: string, value: unknown): number | undefined {
   if (value === undefined) return undefined;
   const parsed = Number(value);
@@ -2411,60 +2055,6 @@ function parseEmbedTimeoutOption(value: unknown): number | undefined {
     throw new Error(`--timeout must be a non-negative number of minutes (0 = no limit)`);
   }
   return minutes * 60 * 1000;
-}
-
-function resolveAndValidateConfiguredModels(config: CollectionConfig): { embed: string; generate: string; rerank: string } {
-  const models = resolveModels(config.models);
-  const current = config.models ?? {};
-  // Invalid remote selection must fail closed, never fall back to local ML.
-  if (isRemoteEmbedModel(models.embed)) new RemoteEmbedder(models.embed, current.embedOptions);
-  else if (current.embedOptions !== undefined) throw new Error("embedOptions requires a remote embedding URI");
-  if (isJevModel(models.rerank)) new JevReranker(models.rerank, current.rerankOptions);
-  else if (current.rerankOptions !== undefined) throw new Error("rerankOptions requires a remote rerank model (typesafe:model or http[s]://endpoint#model)");
-  return models;
-}
-
-function ensureModelsConfiguredForCli(): { embed: string; generate: string; rerank: string } {
-  let config: CollectionConfig;
-  try {
-    config = loadConfig();
-  } catch {
-    return resolveModels(); // Doctor reports the parse error without loading ML.
-  }
-  let models = resolveAndValidateConfiguredModels(config);
-  const current = config.models ?? {};
-  if (current.embed !== models.embed || current.generate !== models.generate || current.rerank !== models.rerank) {
-    updateConfig((latest) => {
-      models = resolveAndValidateConfiguredModels(latest);
-      latest.models = { ...latest.models, ...models };
-    });
-  }
-  return models;
-}
-
-export function resolveEmbedModelForCli(): string {
-  const uri = ensureModelsConfiguredForCli().embed;
-  return isRemoteEmbedModel(uri) ? new RemoteEmbedder(uri, loadConfig().models?.embedOptions).modelName : uri;
-}
-
-export function resolveGenerateModelForCli(): string {
-  return ensureModelsConfiguredForCli().generate;
-}
-
-export function resolveRerankModelForCli(): string {
-  return ensureModelsConfiguredForCli().rerank;
-}
-
-function resolveModelsForCli(): { embed: string; generate: string; rerank: string } {
-  return ensureModelsConfiguredForCli();
-}
-
-/** Models that may actually be loaded. Falls back to defaults/env when a
- *  project-local config's custom URIs are not trusted (#889). */
-function resolveModelsForRuntime(): { embed: string; generate: string; rerank: string } {
-  const configured = ensureModelsConfiguredForCli();
-  if (localConfigIsFullyTrusted()) return configured;
-  return resolveModels();
 }
 
 async function vectorIndex(
@@ -2623,40 +2213,6 @@ type OutputOptions = {
   fullPath?: boolean;    // Show realpath instead of qmd:// URI (relative to $PWD when subpath)
   filter?: MetadataFilter;  // Metadata filter (--filter JSON)
 };
-
-// Highlight query terms in text (skip short words < 3 chars)
-function highlightTerms(text: string, query: string): string {
-  if (!useColor) return text;
-  const terms = query.toLowerCase().split(/\s+/).filter(t => t.length >= 3);
-  let result = text;
-  for (const term of terms) {
-    const regex = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    result = result.replace(regex, `${c.yellow}${c.bold}$1${c.reset}`);
-  }
-  return result;
-}
-
-// Format score with color based on value
-function formatScore(score: number): string {
-  const pct = (score * 100).toFixed(0).padStart(3);
-  if (!useColor) return `${pct}%`;
-  if (score >= 0.7) return `${c.green}${pct}%${c.reset}`;
-  if (score >= 0.4) return `${c.yellow}${pct}%${c.reset}`;
-  return `${c.dim}${pct}%${c.reset}`;
-}
-
-function formatExplainNumber(value: number): string {
-  return value.toFixed(4);
-}
-
-// Shorten directory path for display - relative to $HOME (used for context paths, not documents)
-function shortPath(dirpath: string): string {
-  const home = homedir();
-  if (dirpath.startsWith(home)) {
-    return '~' + dirpath.slice(home.length);
-  }
-  return dirpath;
-}
 
 type EmptySearchReason = "no_results" | "min_score";
 
@@ -3488,7 +3044,7 @@ function parseCLI() {
     const localConfigPath = findLocalConfigPath();
     if (localConfigPath) {
       setConfigSource({ configPath: localConfigPath });
-      storeDbPathOverride = getLocalDbPath(localConfigPath);
+      setStoreDbPathOverride(getLocalDbPath(localConfigPath));
       closeDb();
     } else {
       setConfigSource();
