@@ -90,7 +90,7 @@ function normalize(s: string): string {
     .replace(/\d+[smhd] ago/g, "<AGO>")
     .replace(/^Size:.*$/gm, "Size: <SIZE>")
     .replace(/\([0-9a-f]{7,40}(-dirty)?\)/g, "(<COMMIT>)")
-    .replace(/^qmd \d+\.\d+\.\d+ /gm, "qmd <VERSION> ");
+    .replace(/^(qmde?) \d+\.\d+\.\d+ /gm, "$1 <VERSION> ");
 }
 
 function goldenBody(result: { stdout: string; stderr: string; exitCode: number }): string {
