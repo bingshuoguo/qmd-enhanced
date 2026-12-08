@@ -1,4 +1,4 @@
 exit: 0
 --- stderr ---
 --- stdout ---
-qmde 2.8.3 (<COMMIT>)
+qmde <VERSION> (<COMMIT>)

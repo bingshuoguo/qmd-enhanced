@@ -29,6 +29,10 @@ complete `2.9.0` notes.
 - Per-store SDK config sources and per-`LlamaCpp` session leases now use
   upstream's implementation (`CollectionConfigScope` and lifecycle leases),
   replacing the `qmde` 0.1.0 versions of the same fixes.
+- Split the 5,539-line `src/cli/qmd.ts` into `src/cli/{term,config-trust,context,help,output}.ts`
+  and `src/cli/commands/*.ts`. Pure move: no behavior, output or signature
+  changes. `src/cli/qmd.ts` stays the entry point and re-exports its previous
+  exports.
 
 ### Fixed
 
