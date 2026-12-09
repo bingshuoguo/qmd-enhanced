@@ -7,9 +7,6 @@
 
 import type { Store } from "./store.js";
 import {
-  clearAllEmbeddings,
-} from "./store.js";
-import {
   vacuumDatabase,
   cleanupOrphanedContent,
   cleanupOrphanedVectors,
@@ -23,6 +20,9 @@ import {
   type CleanupStats,
   type VectorTableLayout,
 } from "./storage/maintenance.js";
+import {
+  clearAllEmbeddings,
+} from "./indexing/embed.js";
 
 export class Maintenance {
   private store: Store;

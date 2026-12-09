@@ -5,12 +5,10 @@ import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.j
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
 import {
-  chunkDocumentByTokens,
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
   DEFAULT_QUERY_MODEL,
   inspectDocumentsFtsSchema,
-  maybeAdoptLegacyEmbeddingFingerprint,
 } from "../../store.js";
 import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../storage/metadata-store.js";
 import { hasVectorIndex, storedEmbedding } from "../../storage/vec-layout.js";
@@ -74,6 +72,12 @@ import {
   getHashesNeedingEmbedding,
   getEmbeddingVectorSamples,
 } from "../../storage/health.js";
+import {
+  chunkDocumentByTokens,
+} from "../../indexing/chunker.js";
+import {
+  maybeAdoptLegacyEmbeddingFingerprint,
+} from "../../indexing/embed.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

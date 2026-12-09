@@ -7,13 +7,7 @@ import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../../indexing/embed-lock.js";
 import { readFileSync, statSync } from "fs";
 import {
-  DEFAULT_EMBED_MAX_BATCH_BYTES,
-  DEFAULT_EMBED_MAX_DOCS_PER_BATCH,
   DEFAULT_GLOB,
-  reindexCollection,
-  REINDEX_MAX_FILE_SIZE,
-  generateEmbeddings,
-  EmbedLockBusyError,
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../storage/metadata-store.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../config/collections.js";
@@ -65,6 +59,16 @@ import {
 import {
   type ChunkStrategy,
 } from "../../indexing/chunker-legacy.js";
+import {
+  reindexCollection,
+  REINDEX_MAX_FILE_SIZE,
+} from "../../indexing/reindex.js";
+import {
+  DEFAULT_EMBED_MAX_BATCH_BYTES,
+  DEFAULT_EMBED_MAX_DOCS_PER_BATCH,
+  generateEmbeddings,
+  EmbedLockBusyError,
+} from "../../indexing/embed.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).

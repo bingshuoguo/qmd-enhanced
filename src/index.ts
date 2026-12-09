@@ -25,17 +25,11 @@ import {
   extractSnippet,
   addLineNumbers,
   DEFAULT_MULTI_GET_MAX_BYTES,
-  reindexCollection,
-  EmbedLockBusyError,
-  generateEmbeddings,
-  clearAllEmbeddings,
   type Store as InternalStore,
   type HybridQueryResult,
   type HybridQueryOptions,
   type StructuredSearchOptions,
   type SearchHooks,
-  type EmbedProgress,
-  type EmbedResult,
 } from "./store.js";
 import {
   LlamaCpp,
@@ -147,6 +141,16 @@ import {
 import {
   type ChunkStrategy,
 } from "./indexing/chunker-legacy.js";
+import {
+  reindexCollection,
+} from "./indexing/reindex.js";
+import {
+  EmbedLockBusyError,
+  generateEmbeddings,
+  clearAllEmbeddings,
+  type EmbedProgress,
+  type EmbedResult,
+} from "./indexing/embed.js";
 
 // Re-export types for SDK consumers
 export type {

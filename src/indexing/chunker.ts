@@ -25,7 +25,14 @@ import {
   type AtomicUnit,
 } from "../core/markdown.js";
 import { isSurrogateSplit, snapOffSurrogateBoundary, estimateCharsPerToken } from "../core/text.js";
-import { chunkDocumentLegacyV1, chunkDocumentAsync } from "./chunker-legacy.js";
+import { chunkDocumentLegacyV1, chunkDocumentAsync, type ChunkStrategy } from "./chunker-legacy.js";
+import { LlamaCpp, getDefaultLlamaCpp } from "../runtime/llm.js";
+import {
+  CHUNK_SIZE_TOKENS,
+  CHUNK_OVERLAP_TOKENS,
+  CHUNK_WINDOW_TOKENS,
+  formatDocForEmbedding,
+} from "../core/embedding-contract.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { estimateCharsPerToken } from "../core/text.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
@@ -692,4 +699,59 @@ async function chunkCodeWithExactTokens(
     }
   }
   return results;
+}
+
+/**
+ * Chunk a document by actual token count using the LLM tokenizer.
+ * Uses structured Markdown atomic-unit packing in token space (src/chunker.ts)
+ * while preserving the remote-openai: fixed char-chunk contract.
+ */
+export async function chunkDocumentByTokensWithLlm(
+  llm: LlamaCpp,
+  content: string,
+  maxTokens: number = CHUNK_SIZE_TOKENS,
+  overlapTokens: number = CHUNK_OVERLAP_TOKENS,
+  windowTokens: number = CHUNK_WINDOW_TOKENS,
+  filepath?: string,
+  chunkStrategy: ChunkStrategy = "regex",
+  signal?: AbortSignal,
+  title?: string,
+): Promise<TokenChunk[]> {
+  const embedModelUri = llm.embedModelName;
+  const formatPayload = embedModelUri && !embedModelUri.startsWith("remote-openai:")
+    ? (chunkText: string, header?: string) => formatDocForEmbedding(chunkText, header || title, embedModelUri)
+    : undefined;
+  return chunkDocumentByTokensStructured(llm, content, {
+    maxTokens,
+    overlapTokens,
+    windowTokens,
+    filepath,
+    title,
+    chunkStrategy,
+    signal,
+    formatPayload,
+  });
+}
+
+export async function chunkDocumentByTokens(
+  content: string,
+  maxTokens: number = CHUNK_SIZE_TOKENS,
+  overlapTokens: number = CHUNK_OVERLAP_TOKENS,
+  windowTokens: number = CHUNK_WINDOW_TOKENS,
+  filepath?: string,
+  chunkStrategy: ChunkStrategy = "regex",
+  signal?: AbortSignal,
+  title?: string,
+): Promise<TokenChunk[]> {
+  return await chunkDocumentByTokensWithLlm(
+    getDefaultLlamaCpp(),
+    content,
+    maxTokens,
+    overlapTokens,
+    windowTokens,
+    filepath,
+    chunkStrategy,
+    signal,
+    title,
+  );
 }
