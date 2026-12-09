@@ -5,9 +5,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, JevReranker, type CollectionConfig, type QMDStore } from "../src/index.js";
-import { JEV_ENDPOINT } from "../src/jev.js";
+import { JEV_ENDPOINT } from "../src/runtime/jev.js";
 import { setConfigSource } from "../src/collections.js";
-import { LlamaCpp, DEFAULT_RERANK_MODEL_URI, pullModels, setNodeLlamaCppModuleForTest, withLLMSessionForLlm } from "../src/llm.js";
+import { LlamaCpp, DEFAULT_RERANK_MODEL_URI, pullModels, setNodeLlamaCppModuleForTest, withLLMSessionForLlm } from "../src/runtime/llm.js";
 import { sensitiveDigest, type SensitiveSnapshot } from "../src/trust.js";
 
 const nativeFetch = globalThis.fetch;

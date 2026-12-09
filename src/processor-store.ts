@@ -12,7 +12,7 @@ import {
 import {
   executeProcessor, processorFingerprint, snapshotProcessor, ProcessorFailure, PROCESSOR_INPUT_LIMIT,
   type DocumentProcessor, type ProcessorDocument,
-} from "./processors.js";
+} from "./runtime/processors.js";
 
 export function initializeProcessorSchema(db: Database): void {
   db.transaction(() => db.exec(`

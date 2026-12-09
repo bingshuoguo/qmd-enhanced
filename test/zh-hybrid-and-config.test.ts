@@ -29,7 +29,7 @@ import {
   normalizeEmbedModelAlias,
   resolveEmbedModel,
   resolveModels,
-} from "../src/llm.js";
+} from "../src/runtime/llm.js";
 import { gatedItems, hasGatedItems, sensitiveDigest, type BuiltinModels } from "../src/trust.js";
 import {
   chunkDocument,

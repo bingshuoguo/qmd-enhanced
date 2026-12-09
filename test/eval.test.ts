@@ -37,7 +37,7 @@ import {
   DEFAULT_EMBED_MODEL,
   type RankedResult,
 } from "../src/store.js";
-import { getDefaultLlamaCpp, formatDocForEmbedding, disposeDefaultLlamaCpp } from "../src/llm.js";
+import { getDefaultLlamaCpp, formatDocForEmbedding, disposeDefaultLlamaCpp } from "../src/runtime/llm.js";
 
 // Eval queries with expected documents
 const evalQueries: {

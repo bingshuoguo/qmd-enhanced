@@ -92,19 +92,19 @@ import { homedir } from "os";
 import { dirname, join } from "path";
 import { accessSync, constants, existsSync, mkdirSync, statSync, unlinkSync, readdirSync, readFileSync, writeFileSync, openSync, readSync, closeSync } from "fs";
 import { createRequire } from "node:module";
-import { parseVhExpansionResponse } from "./core/expansion/parser.js";
+import { parseVhExpansionResponse } from "../core/expansion/parser.js";
 import {
   VH_GRAMMAR,
   VH_MAX_TOKENS,
   VH_PROMPT_TEMPLATE,
   VH_SAMPLING,
   VH_SYSTEM_PROMPT,
-} from "./core/expansion/vh.js";
+} from "../core/expansion/vh.js";
 import { RemoteEmbedder, isRemoteEmbedModel, type RemoteEmbedOptions } from "./remote-embed.js";
 import { JevReranker, isJevModel, type JevRerankOptions } from "./jev.js";
-import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "./core/model-presets.js";
+import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../core/model-presets.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { LFM2_GENERATE_MODEL, LFM2_INSTRUCT_MODEL, DEFAULT_EMBED_MODEL_URI, QWEN3_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, EMBED_MODEL_ALIASES, normalizeEmbedModelAlias, getEmbedModelDisplayAlias, parseLanguagePreset, defaultEmbedModelForLang, resolveEmbedModel, resolveGenerateModel, resolveRerankModel, resolveModels, type LanguagePreset, type ModelResolutionConfig, type ModelResolutionOptions } from "./core/model-presets.js";
+export { LFM2_GENERATE_MODEL, LFM2_INSTRUCT_MODEL, DEFAULT_EMBED_MODEL_URI, QWEN3_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, EMBED_MODEL_ALIASES, normalizeEmbedModelAlias, getEmbedModelDisplayAlias, parseLanguagePreset, defaultEmbedModelForLang, resolveEmbedModel, resolveGenerateModel, resolveRerankModel, resolveModels, type LanguagePreset, type ModelResolutionConfig, type ModelResolutionOptions } from "../core/model-presets.js";
 
 // =============================================================================
 // Embedding Formatting Functions

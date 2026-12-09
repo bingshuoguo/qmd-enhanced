@@ -24,7 +24,7 @@ import {
   withLLMSession,
   withLLMSessionForLlm,
   setDefaultLlamaCpp,
-} from "../src/llm.js";
+} from "../src/runtime/llm.js";
 
 type FakeEmbedContext = {
   getEmbeddingFor: (text: string) => Promise<{ vector: Float32Array }>;

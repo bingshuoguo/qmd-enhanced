@@ -10,7 +10,7 @@
  * fixed vector for every chunk.
  */
 import type { Token } from "node-llama-cpp";
-import { LlamaCpp, type EmbeddingResult } from "../../src/llm.ts";
+import { LlamaCpp, type EmbeddingResult } from "../../src/runtime/llm.ts";
 
 /** The model the stub reports, and the one the workers store vectors under. */
 export const LEGACY_ADOPTION_STUB_MODEL = "model";

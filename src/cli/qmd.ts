@@ -34,9 +34,9 @@ import {
   DEFAULT_MULTI_GET_MAX_BYTES,
   type ReindexResult,
 } from "../store.js";
-import { isRemoteEmbedModel } from "../remote-embed.js";
-import { isJevModel } from "../jev.js";
-import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../llm.js";
+import { isRemoteEmbedModel } from "../runtime/remote-embed.js";
+import { isJevModel } from "../runtime/jev.js";
+import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../runtime/llm.js";
 import {
   formatSearchResults,
   formatDocuments,

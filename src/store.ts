@@ -116,7 +116,7 @@ import {
   withLLMSessionForLlm,
   type RerankDocument,
   type ILLMSession,
-} from "./llm.js";
+} from "./runtime/llm.js";
 import type {
   NamedCollection,
   Collection,
@@ -124,7 +124,7 @@ import type {
   ContextMap,
 } from "./collections.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
-import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./processors.js";
+import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { initializeProcessorSchema, requireProcessor, reindexProcessedFiles, removeProcessorState, renameProcessorState } from "./processor-store.js";
 import { compileMetadataFilter, type MetadataFilter } from "./core/metadata-filter.js";
 import {

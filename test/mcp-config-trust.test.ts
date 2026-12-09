@@ -12,7 +12,7 @@ import {
   DEFAULT_RERANK_MODEL_URI,
   LlamaCpp,
   setNodeLlamaCppModuleForTest,
-} from "../src/llm.js";
+} from "../src/runtime/llm.js";
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
 import { recordTrust, sensitiveDigest, type SensitiveSnapshot } from "../src/trust.js";
 

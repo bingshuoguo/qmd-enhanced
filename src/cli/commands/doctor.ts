@@ -29,15 +29,15 @@ import {
 } from "../../store.js";
 import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../metadata-store.js";
 import { hasVectorIndex, storedEmbedding } from "../../vec-layout.js";
-import { isRemoteEmbedModel } from "../../remote-embed.js";
-import { isJevModel } from "../../jev.js";
+import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
+import { isJevModel } from "../../runtime/jev.js";
 import {
   getDefaultLlamaCpp,
   withLLMSession,
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   isDarwinMetalMitigationActive,
-} from "../../llm.js";
+} from "../../runtime/llm.js";
 import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import {

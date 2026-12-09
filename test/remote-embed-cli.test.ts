@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { LlamaCpp, withLLMSessionForLlm } from "../src/llm.js";
+import { LlamaCpp, withLLMSessionForLlm } from "../src/runtime/llm.js";
 
 const project = fileURLToPath(new URL("..", import.meta.url));
 const script = join(project, "src", "cli", "qmd.ts");

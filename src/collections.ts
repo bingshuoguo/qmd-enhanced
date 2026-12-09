@@ -32,9 +32,9 @@ import { randomBytes } from "crypto";
 import { qmdHomedir } from "./core/paths.js";
 import { isBusyError, openDatabase } from "./db.js";
 import YAML from "yaml";
-import type { RemoteEmbedOptions } from "./remote-embed.js";
-import type { JevRerankOptions } from "./jev.js";
-import type { CommandProcessorSpec } from "./processors.js";
+import type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
+import type { JevRerankOptions } from "./runtime/jev.js";
+import type { CommandProcessorSpec } from "./runtime/processors.js";
 import type { LanguagePreset } from "./core/model-presets.js";
 
 // ============================================================================

@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, reindexCollection, scanWriteBatch, type Store } from "../src/store.js";
-import type { DocumentProcessor } from "../src/processors.js";
+import type { DocumentProcessor } from "../src/runtime/processors.js";
 
 const FILE_COUNT = 3;
 

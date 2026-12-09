@@ -18,7 +18,7 @@ import {
   type MetadataFilter,
   type MetadataMatch,
 } from "../../core/metadata-filter.js";
-import { withLLMSession } from "../../llm.js";
+import { withLLMSession } from "../../runtime/llm.js";
 import { getCollection as getCollectionFromYaml, getDefaultCollectionNames } from "../../collections.js";
 import { c, progress, formatMs } from "../term.js";
 import { getStore, getDb, closeDb, resolveEmbedModelForCli } from "../context.js";

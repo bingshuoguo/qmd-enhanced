@@ -69,14 +69,14 @@ import {
 import {
   LlamaCpp,
   withLLMSessionForLlm,
-} from "./llm.js";
-export { RemoteEmbedder } from "./remote-embed.js";
-export type { RemoteEmbedOptions } from "./remote-embed.js";
-export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./jev.js";
-export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDecisionModel } from "./jev.js";
-export { createCommandProcessor } from "./processors.js";
-export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./processors.js";
-import { snapshotProcessor, type DocumentProcessor } from "./processors.js";
+} from "./runtime/llm.js";
+export { RemoteEmbedder } from "./runtime/remote-embed.js";
+export type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
+export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./runtime/jev.js";
+export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDecisionModel } from "./runtime/jev.js";
+export { createCommandProcessor } from "./runtime/processors.js";
+export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./runtime/processors.js";
+import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { requireProcessor, hasProcessorMode } from "./processor-store.js";
 import type {
   DocumentMetadata,

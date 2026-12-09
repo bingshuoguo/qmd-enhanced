@@ -24,7 +24,7 @@ import {
   inspectDocumentsFtsSchema,
   syncConfigToDb,
 } from "../../store.js";
-import { isRemoteEmbedModel, RemoteEmbedder } from "../../remote-embed.js";
+import { isRemoteEmbedModel, RemoteEmbedder } from "../../runtime/remote-embed.js";
 import { readBoundedRegularDictFile, resolveZhDictPath } from "../../cjk.js";
 import { qmdHomedir } from "../../core/paths.js";
 import { closeDb, getDb } from "../context.js";

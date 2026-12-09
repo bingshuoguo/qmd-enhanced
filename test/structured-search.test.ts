@@ -25,7 +25,7 @@ import {
   type ExpandedQuery,
   type Store,
 } from "../src/store.js";
-import { disposeDefaultLlamaCpp } from "../src/llm.js";
+import { disposeDefaultLlamaCpp } from "../src/runtime/llm.js";
 
 // =============================================================================
 // parseStructuredQuery Tests (CLI Parser)

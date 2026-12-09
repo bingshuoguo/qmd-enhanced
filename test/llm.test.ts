@@ -39,7 +39,7 @@ import {
   type RerankDocument,
   type ILLMSession,
   type RerankResult,
-} from "../src/llm.js";
+} from "../src/runtime/llm.js";
 
 describe("inspectGgufFile", () => {
   let dir: string;

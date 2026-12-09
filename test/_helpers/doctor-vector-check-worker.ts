@@ -1,6 +1,6 @@
 import { createStore } from "../../src/store.js";
 import { checkEmbeddingVectorSamples } from "../../src/cli/qmd.js";
-import { LlamaCpp, setDefaultLlamaCpp } from "../../src/llm.js";
+import { LlamaCpp, setDefaultLlamaCpp } from "../../src/runtime/llm.js";
 import { peakRssBytes } from "./heap-limit.js";
 
 /**

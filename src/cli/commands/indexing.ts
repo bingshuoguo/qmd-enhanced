@@ -1,7 +1,7 @@
 // `qmd update`, `qmd embed`, and file indexing.
 
 import fastGlob from "fast-glob";
-import { createCommandProcessor } from "../../processors.js";
+import { createCommandProcessor } from "../../runtime/processors.js";
 import { hasProcessorMode, requireProcessor } from "../../processor-store.js";
 import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../embed-lock.js";
@@ -34,7 +34,7 @@ import {
   type ChunkStrategy,
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../metadata-store.js";
-import { isRemoteEmbedModel } from "../../remote-embed.js";
+import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../collections.js";
 import { isCollectionPathInsideProject, isLocalConfigPath } from "../../trust.js";
 import { c, cursor, isTTY, progress, formatETA, formatBytes, renderProgressBar } from "../term.js";

@@ -43,7 +43,7 @@ import {
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   LlamaCpp,
-} from "../llm.js";
+} from "../runtime/llm.js";
 import {
   createStore as createInternalStore,
   getEmbeddingFingerprint,

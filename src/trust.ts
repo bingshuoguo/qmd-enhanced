@@ -46,9 +46,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 import { getConfigDir } from "./collections.js";
 import { openDatabase } from "./db.js";
 import { qmdHomedir } from "./core/paths.js";
-import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./processors.js";
-import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./remote-embed.js";
-import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./jev.js";
+import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./runtime/processors.js";
+import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./runtime/remote-embed.js";
+import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./runtime/jev.js";
 import { normalizeEmbedModelAlias } from "./core/model-presets.js";
 
 /** A collection's pre-update hook, as it will be executed. */

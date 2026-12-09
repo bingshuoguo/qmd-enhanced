@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { isBun } from "../src/db.js";
 import { chunkDocumentByTokens, createStore, extractTitle, formatDocForEmbedding, getEmbeddingVectorSamples, type Store } from "../src/store.js";
 import { checkEmbeddingVectorSamples } from "../src/cli/qmd.js";
-import { setDefaultLlamaCpp, LlamaCpp } from "../src/llm.js";
+import { setDefaultLlamaCpp, LlamaCpp } from "../src/runtime/llm.js";
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 let store: Store;

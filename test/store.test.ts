@@ -15,8 +15,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
-import * as llmModule from "../src/llm.js";
-import { disposeDefaultLlamaCpp, setDefaultLlamaCpp } from "../src/llm.js";
+import * as llmModule from "../src/runtime/llm.js";
+import { disposeDefaultLlamaCpp, setDefaultLlamaCpp } from "../src/runtime/llm.js";
 import {
   createStore,
   DEFAULT_EMBED_MODEL,
