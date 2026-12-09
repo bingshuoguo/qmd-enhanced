@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, loadSqliteVec, type Database } from "../src/storage/db.js";
-import { createStore, insertContent, insertDocument, type Store } from "../src/store.js";
+import { createStore, type Store } from "../src/store.js";
 import {
   VECTOR_PARTITION_VERSION,
   getUserVersion,
@@ -26,6 +26,7 @@ import {
   vecInteger,
   vecLayout,
 } from "../src/storage/vec-layout.js";
+import { insertContent, insertDocument } from "../src/storage/documents.js";
 
 let store: Store | null = null;
 let extra: Database[] = [];

@@ -47,15 +47,15 @@ import {
 import { openDatabase, type Database } from "../src/storage/db.js";
 import {
   createStore as createInternalStore,
+  type Store as InternalStore,
+} from "../src/store.js";
+import {
   extractTitle,
-  getStoreCollections,
   hashContentSync,
   insertContent,
   insertDocument,
-  syncConfigToDb,
-  upsertStoreCollection,
-  type Store as InternalStore,
-} from "../src/store.js";
+} from "../src/storage/documents.js";
+import { getStoreCollections, syncConfigToDb, upsertStoreCollection } from "../src/storage/collections.js";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const workerScript = join(thisDir, "_helpers", "config-sync-worker.ts");

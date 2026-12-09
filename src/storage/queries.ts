@@ -3,6 +3,11 @@
  * docs/specs/qmd-cli-sql-ownership.md D4): counts, latest modification,
  * document hash/content, listing with metadata, SQLite/sqlite-vec versions,
  * embedding fingerprint groups, and LIKE-pattern escaping.
+ *
+ * One function per SQL statement. These are internal helpers: not re-exported
+ * from src/index.ts and not on the Store object's public interface (D6). Do not
+ * consolidate; each mirrors exactly the SQL the CLI used to run inline so the
+ * relocation stays behavior-preserving.
  */
 
 import { type Database } from "./db.js";

@@ -5,6 +5,9 @@
  */
 
 import { realpathSync } from "node:fs";
+// The embed lock is the one crash-safe cross-process domain for embedding this
+// index. Every embed entry point (SDK, CLI, direct calls) funnels through this
+// module, so it joins that domain here rather than in each caller.
 import {
   type EmbedLockBusyReason,
   type EmbedLockHandle,
@@ -30,9 +33,9 @@ import { chunkDocumentByTokensWithLlm } from "./chunker.js";
 import { hasVectorIndex, VEC_TABLE, partitionRowKey } from "../storage/vec-layout.js";
 
 export const DEFAULT_EMBED_MAX_DOCS_PER_BATCH = 64;
-export const DEFAULT_EMBED_MAX_BATCH_BYTES = 64 * 1024 * 1024;
+export const DEFAULT_EMBED_MAX_BATCH_BYTES = 64 * 1024 * 1024; // 64MB
 
-export const DEFAULT_EMBED_MAX_DURATION_MS = 30 * 60 * 1000;
+export const DEFAULT_EMBED_MAX_DURATION_MS = 30 * 60 * 1000; // 30 minutes; see EmbedOptions.maxDurationMs
 
 export type EmbedFailure = {
   path: string;
@@ -84,7 +87,7 @@ export type EmbedResult = {
  * interleave their partial-chunk cleanup and their vector publication, so each
  * can delete what the other just completed and the index can be left with
  * chunks no run believes it wrote (#825). Ownership is a sidecar SQLite write
- * transaction next to the index (`cli/embed-lock.ts`), so a crashed holder can
+ * transaction next to the index (`indexing/embed-lock.ts`), so a crashed holder can
  * never leave the lock stuck.
  *
  * The CLI reports this as "Another embed process is already running.

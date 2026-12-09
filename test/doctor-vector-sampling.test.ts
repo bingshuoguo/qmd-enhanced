@@ -3,9 +3,13 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isBun } from "../src/storage/db.js";
-import { chunkDocumentByTokens, createStore, extractTitle, formatDocForEmbedding, getEmbeddingVectorSamples, type Store } from "../src/store.js";
+import { createStore, type Store } from "../src/store.js";
 import { checkEmbeddingVectorSamples } from "../src/cli/qmd.js";
 import { setDefaultLlamaCpp, LlamaCpp } from "../src/runtime/llm.js";
+import { chunkDocumentByTokens } from "../src/indexing/chunker.js";
+import { extractTitle } from "../src/storage/documents.js";
+import { getEmbeddingVectorSamples } from "../src/storage/health.js";
+import { formatDocForEmbedding } from "../src/core/embedding-contract.js";
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 let store: Store;

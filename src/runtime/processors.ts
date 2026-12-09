@@ -6,8 +6,6 @@ import {
   type CommandProcessorSpec,
   copyCommandProcessorSpec,
 } from "../core/processor-spec.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { ProcessorFailure, copyCommandProcessorSpec, type CommandProcessorSpec } from "../core/processor-spec.js";
 
 
 export interface ProcessorInput {

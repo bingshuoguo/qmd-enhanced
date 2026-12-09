@@ -171,7 +171,9 @@ describe.skipIf(!!process.env.CI)("MCP HTTP server rejects cross-origin requests
     workDir = mkdtempSync(join(tmpdir(), "qmd-origin-"));
     const dbPath = join(workDir, "index.sqlite");
 
-    const { createStore, insertDocument, syncConfigToDb } = await import("../src/store.js");
+    const { createStore } = await import("../src/store.js");
+    const { insertDocument } = await import("../src/storage/documents.js");
+    const { syncConfigToDb } = await import("../src/storage/collections.js");
     createStore(dbPath).close();
 
     const db = openDatabase(dbPath);

@@ -1,5 +1,6 @@
-import { createStore, getEmbeddingVectorSamples } from "../../src/store.js";
+import { createStore } from "../../src/store.js";
 import { peakRssBytes } from "./heap-limit.js";
+import { getEmbeddingVectorSamples } from "../../src/storage/health.js";
 
 /**
  * Samples stored vectors from large documents with duplicate paths, and

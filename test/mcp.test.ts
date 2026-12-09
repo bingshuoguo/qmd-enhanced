@@ -16,7 +16,6 @@ import { tmpdir } from "node:os";
 import YAML from "yaml";
 import type { CollectionConfig } from "../src/config/collections.js";
 import { setConfigIndexName } from "../src/config/collections.js";
-import { syncConfigToDb } from "../src/store.js";
 import { initializeMetadataSchema } from "../src/storage/metadata-store.js";
 import { VEC_TABLE, createVectorMetadataTables, vecLayout } from "../src/storage/vec-layout.js";
 import { migrateVectorLayout } from "../src/storage/migrations.js";
@@ -208,26 +207,8 @@ function seedTestData(db: Database): void {
 // Since McpServer uses internal routing, we'll test the handler functions directly
 
 import {
-  searchFTS,
-  searchVec,
-  expandQuery,
-  rerank,
-  reciprocalRankFusion,
-  extractSnippet,
-  getContextForFile,
-  findDocument,
-  getDocumentBody,
-  findDocuments,
-  getStatus,
-  DEFAULT_EMBED_MODEL,
-  getEmbeddingFingerprint,
-  DEFAULT_QUERY_MODEL,
-  DEFAULT_RERANK_MODEL,
-  DEFAULT_MULTI_GET_MAX_BYTES,
   createStore,
-  insertDocument,
 } from "../src/store.js";
-import type { RankedResult } from "../src/store.js";
 // Note: searchResultsToMcpCsv no longer used in MCP - using structuredContent instead
 
 // =============================================================================
@@ -944,7 +925,26 @@ describe("MCP Server", () => {
 // =============================================================================
 
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
-import { _resetProductionModeForTesting } from "../src/store.js";
+import { syncConfigToDb } from "../src/storage/collections.js";
+import { searchFTS } from "../src/retrieval/fts-search.js";
+import { searchVec } from "../src/retrieval/vector-search.js";
+import { expandQuery } from "../src/retrieval/expansion.js";
+import { rerank } from "../src/retrieval/rerank.js";
+import { reciprocalRankFusion } from "../src/retrieval/fusion.js";
+import { extractSnippet } from "../src/retrieval/snippet.js";
+import { getContextForFile } from "../src/storage/contexts.js";
+import {
+  findDocument,
+  getDocumentBody,
+  findDocuments,
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "../src/retrieval/lookup.js";
+import { getStatus } from "../src/storage/health.js";
+import { getEmbeddingFingerprint } from "../src/core/embedding-contract.js";
+import { insertDocument } from "../src/storage/documents.js";
+import { type RankedResult } from "../src/core/results.js";
+import { _resetProductionModeForTesting } from "../src/storage/schema.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_QUERY_MODEL, DEFAULT_RERANK_MODEL } from "../src/core/model-presets.js";
 
 describe.skipIf(!!process.env.CI)("MCP HTTP Transport", () => {
   let handle: HttpServerHandle;

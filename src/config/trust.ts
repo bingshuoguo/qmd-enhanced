@@ -341,7 +341,7 @@ const TRUST_LOCK_BUSY_TIMEOUT_MS = 5000;
 
 /**
  * Open write transaction that serialises trust-store writers, mirroring
- * `cli/embed-lock.ts`: SQLite takes the lock inside `BEGIN EXCLUSIVE`, and the
+ * `indexing/embed-lock.ts`: SQLite takes the lock inside `BEGIN EXCLUSIVE`, and the
  * kernel ends it when the process exits or dies. There is no pidfile to go
  * stale, no PID to recycle, and no window in which a live writer looks unowned.
  */

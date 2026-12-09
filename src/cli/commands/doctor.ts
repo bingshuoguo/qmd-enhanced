@@ -4,12 +4,6 @@ import { type Database, isBun } from "../../storage/db.js";
 import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.js";
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
-import {
-  DEFAULT_EMBED_MODEL,
-  DEFAULT_RERANK_MODEL,
-  DEFAULT_QUERY_MODEL,
-  inspectDocumentsFtsSchema,
-} from "../../store.js";
 import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../storage/metadata-store.js";
 import { hasVectorIndex, storedEmbedding } from "../../storage/vec-layout.js";
 import { isJevModel } from "../../runtime/jev.js";
@@ -78,6 +72,8 @@ import {
 import {
   maybeAdoptLegacyEmbeddingFingerprint,
 } from "../../indexing/embed.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../../core/model-presets.js";
+import { inspectDocumentsFtsSchema } from "../../storage/fts-index.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

@@ -27,19 +27,20 @@ import {
   estimateEmbedContextMB,
   BASELINE_EMBED_CONTEXT_MB,
   EMBED_POOL_RERANK_RESERVE_MB,
-  resolveEmbedModel,
-  resolveGenerateModel,
-  resolveRerankModel,
-  resolveModels,
   pullModels,
   withLLMSession,
   canUnloadLLM,
   SessionReleasedError,
   inspectGgufFile,
-  type RerankDocument,
   type ILLMSession,
-  type RerankResult,
 } from "../src/runtime/llm.js";
+import {
+  resolveEmbedModel,
+  resolveGenerateModel,
+  resolveRerankModel,
+  resolveModels,
+} from "../src/core/model-presets.js";
+import { type RerankDocument, type RerankResult } from "../src/runtime/llm-types.js";
 
 describe("inspectGgufFile", () => {
   let dir: string;

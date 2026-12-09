@@ -19,9 +19,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStore, maybeAdoptLegacyEmbeddingFingerprint } from "../../src/store.ts";
+import { createStore } from "../../src/store.ts";
 import { peakRssBytes } from "./heap-limit.ts";
 import { LEGACY_ADOPTION_STUB_MODEL, LegacyAdoptionStubLlm } from "./legacy-adoption-stub-llm.ts";
+import { maybeAdoptLegacyEmbeddingFingerprint } from "../../src/indexing/embed.js";
 
 // What the adoption query may add. One body copy plus its token/embed working
 // set is a few MiB, so a spike anywhere near this is the per-active-path join.

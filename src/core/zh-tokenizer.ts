@@ -27,8 +27,6 @@ import {
   normalizeFullwidthAlnum,
   splitHanSegments,
 } from "./text.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { ZH_STOP_WORDS, containsCjk, containsHan, cjkCharRatio, normalizeFullwidthAlnum, isZhStopWord, splitHanSegments, hasIdentifierOrExactSignal, type ScriptSegment } from "./text.js";
 
 // =============================================================================
 // Constants

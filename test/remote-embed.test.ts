@@ -3,10 +3,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, RemoteEmbedder, type CollectionConfig, type QMDStore } from "../src/index.js";
-import { LlamaCpp, DEFAULT_EMBED_MODEL_URI as DEFAULT_EMBED_MODEL, formatDocForEmbedding, formatQueryForEmbedding, pullModels, setNodeLlamaCppModuleForTest, withLLMSessionForLlm } from "../src/runtime/llm.js";
-import { getEmbeddingFingerprint, createStore as openInternal } from "../src/store.js";
+import { LlamaCpp, pullModels, setNodeLlamaCppModuleForTest, withLLMSessionForLlm } from "../src/runtime/llm.js";
+import { createStore as openInternal } from "../src/store.js";
 import { sensitiveDigest, type SensitiveSnapshot } from "../src/config/trust.js";
 import { VEC_TABLE } from "../src/storage/vec-layout.js";
+import { DEFAULT_EMBED_MODEL_URI as DEFAULT_EMBED_MODEL } from "../src/core/model-presets.js";
+import { formatDocForEmbedding, formatQueryForEmbedding, getEmbeddingFingerprint } from "../src/core/embedding-contract.js";
 
 const uri = "http://localhost:1234/v1#synthetic";
 const roots: string[] = [];

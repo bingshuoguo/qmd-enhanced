@@ -15,7 +15,7 @@ import {
   mergeBreakPoints,
   scanBreakPoints,
   findCodeFences,
-} from "../src/store.js";
+} from "../src/indexing/chunker-legacy.js";
 
 // ==========================================================================
 // mergeBreakPoints

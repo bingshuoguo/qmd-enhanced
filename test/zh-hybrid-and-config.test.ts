@@ -15,30 +15,13 @@ import {
   computeHybridRrfWeights,
   fuseConvexTwoWay,
   resolveZhConvexFtsWeight,
-  selectBestChunkForRerank,
-  shouldSkipExpansionForQuery,
-} from "../src/hybrid-fusion.js";
+} from "../src/retrieval/fusion.js";
 import {
-  DEFAULT_EMBED_MODEL_URI,
-  DEFAULT_GENERATE_MODEL_URI,
-  DEFAULT_RERANK_MODEL_URI,
   LlamaCpp,
-  QWEN3_EMBED_MODEL_URI,
-  defaultEmbedModelForLang,
-  getEmbedModelDisplayAlias,
-  normalizeEmbedModelAlias,
-  resolveEmbedModel,
-  resolveModels,
 } from "../src/runtime/llm.js";
 import { gatedItems, hasGatedItems, sensitiveDigest, type BuiltinModels } from "../src/config/trust.js";
 import {
-  chunkDocument,
   createStore,
-  executeHybridRetrieval,
-  insertContent,
-  insertDocument,
-  structuredSearch,
-  type SearchResult,
   type Store,
 } from "../src/store.js";
 import { createStore as createSdkStore } from "../src/index.js";
@@ -58,6 +41,23 @@ import {
 import { initLocalIndex } from "../src/cli/commands/collections.js";
 import { closeDb, ensureModelsConfiguredForCli, getStore, setStoreDbPathOverride } from "../src/cli/context.js";
 import { isConfigTrusted, sanitizeConfigForTrust } from "../src/cli/config-trust.js";
+import { selectBestChunkForRerank } from "../src/retrieval/passages.js";
+import { shouldSkipExpansionForQuery } from "../src/retrieval/expansion.js";
+import {
+  DEFAULT_EMBED_MODEL_URI,
+  DEFAULT_GENERATE_MODEL_URI,
+  DEFAULT_RERANK_MODEL_URI,
+  QWEN3_EMBED_MODEL_URI,
+  defaultEmbedModelForLang,
+  getEmbedModelDisplayAlias,
+  normalizeEmbedModelAlias,
+  resolveEmbedModel,
+  resolveModels,
+} from "../src/core/model-presets.js";
+import { chunkDocument } from "../src/indexing/chunker-legacy.js";
+import { executeHybridRetrieval, structuredSearch } from "../src/retrieval/hybrid.js";
+import { insertContent, insertDocument } from "../src/storage/documents.js";
+import { type SearchResult } from "../src/core/results.js";
 
 describe("src/hybrid-fusion.ts — expansion policy, Convex fusion & Step 5 chunk selection", () => {
   test("skips built-in English expansion for CJK queries, keeps English & custom models", () => {

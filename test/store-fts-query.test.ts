@@ -12,15 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import {
-  buildFTS5Query,
   createStore,
-  hashContent,
-  insertContent,
-  insertDocument,
-  syncConfigToDb,
   type Store,
 } from "../src/store.js";
 import type { CollectionConfig } from "../src/config/collections.js";
+import { hashContent, insertContent, insertDocument } from "../src/storage/documents.js";
+import { syncConfigToDb } from "../src/storage/collections.js";
+import { buildFTS5Query } from "../src/retrieval/fts-query.js";
 
 describe("buildFTS5Query (stopword & prefix rules)", () => {
   test("drops English function stopwords when content terms remain", () => {

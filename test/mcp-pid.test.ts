@@ -3,7 +3,8 @@
  */
 
 import { describe, test, expect } from "vitest";
-import { looksLikeQmdMcpCommand, isQmdMcpPid, mcpDaemonLockStatePath, mcpDaemonStateFiles } from "../src/cli/mcp-pid.ts";
+import { mcpDaemonLockStatePath, mcpDaemonStateFiles } from "../src/cli/mcp-pid.ts";
+import { looksLikeQmdMcpCommand, isQmdMcpPid } from "../src/runtime/process-identity.js";
 
 describe("looksLikeQmdMcpCommand", () => {
   test("matches bare qmd/qmde and common CLI script paths", () => {

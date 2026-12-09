@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import YAML from "yaml";
 import { createStore, createCommandProcessor, type DocumentProcessor, type ProcessorInput, type ProcessorDocument } from "../src/index.js";
-import { reindexCollection } from "../src/store.js";
-import { copyCommandProcessorSpec, executeProcessor, validateProcessorDocuments } from "../src/runtime/processors.js";
+import { executeProcessor, validateProcessorDocuments } from "../src/runtime/processors.js";
+import { reindexCollection } from "../src/indexing/reindex.js";
+import { copyCommandProcessorSpec } from "../src/core/processor-spec.js";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "qmd-processors-"));

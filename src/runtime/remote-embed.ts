@@ -2,8 +2,6 @@
 import { createHash } from "node:crypto";
 import { postModelJson } from "./remote-http.js";
 import { isRemoteEmbedModel } from "../core/model-presets.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { isRemoteEmbedModel } from "../core/model-presets.js";
 
 export type RemoteEmbedOptions = {
   dimensions?: number;

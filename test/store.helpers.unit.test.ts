@@ -10,22 +10,19 @@ import { VEC_TABLE } from "../src/storage/vec-layout.js";
 import {
   homedir,
   resolve,
-  getDefaultDbPath,
-  _resetProductionModeForTesting,
   getPwd,
   getRealPath,
   isPathInsideDir,
   isVirtualPath,
   parseVirtualPath,
   normalizeVirtualPath,
-  normalizeDocid,
-  isDocid,
   handelize,
-  cleanupOrphanedVectors,
-  countOrphanedVectors,
-  sanitizeFTS5Term,
   splitGlobMask,
-} from "../src/store.js";
+} from "../src/core/paths.js";
+import { getDefaultDbPath, _resetProductionModeForTesting } from "../src/storage/schema.js";
+import { normalizeDocid, isDocid } from "../src/retrieval/lookup.js";
+import { cleanupOrphanedVectors, countOrphanedVectors } from "../src/storage/maintenance.js";
+import { sanitizeFTS5Term } from "../src/retrieval/fts-query.js";
 
 // =============================================================================
 // Path Utilities

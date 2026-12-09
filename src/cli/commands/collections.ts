@@ -4,7 +4,6 @@ import type { Database } from "../../storage/db.js";
 import { join as pathJoin, resolve as pathResolve } from "path";
 import { realpathSync, existsSync, mkdirSync } from "fs";
 import {
-  DEFAULT_GLOB,
   createStore,
 } from "../../store.js";
 import {
@@ -69,6 +68,7 @@ import {
   syncConfigToDb,
   invalidateConfigHash,
 } from "../../storage/collections.js";
+import { DEFAULT_GLOB } from "../../core/paths.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {

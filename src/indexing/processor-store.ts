@@ -32,8 +32,6 @@ import {
   type ReindexResult,
   type ReindexProgress,
 } from "./write-batch.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { initializeProcessorSchema, hasProcessorMode, removeProcessorState, renameProcessorState } from "../storage/processor-state.js";
 
 
 export function requireProcessor(db: Database, collection: string, declared: boolean, processor?: DocumentProcessor): void {

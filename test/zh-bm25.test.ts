@@ -10,28 +10,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import {
-  containsCjk,
-  containsHan,
   extractQueryTerms,
   getFtsTokenizerSignature,
-  normalizeFullwidthAlnum,
   readBoundedRegularDictFile,
   tokenizeForIndex,
   tokenizeHanQuery,
 } from "../src/core/zh-tokenizer.js";
-import { buildFTS5Query, parseFTS5Query } from "../src/fts-query.js";
+import { buildFTS5Query, parseFTS5Query } from "../src/retrieval/fts-query.js";
 import {
   createStore,
-  extractSnippet,
-  inspectDocumentsFtsSchema,
-  insertContent,
-  insertDocument,
-  rebuildFTSForCjkNormalization,
-  renameCollection,
-  supportsContentlessDelete,
-  syncConfigToDb,
 } from "../src/store.js";
 import type { CollectionConfig } from "../src/config/collections.js";
+import { containsCjk, containsHan, normalizeFullwidthAlnum } from "../src/core/text.js";
+import { extractSnippet } from "../src/retrieval/snippet.js";
+import { insertContent, insertDocument } from "../src/storage/documents.js";
+import { rebuildFTSForCjkNormalization } from "../src/storage/schema.js";
+import { renameCollection, syncConfigToDb } from "../src/storage/collections.js";
+import { inspectDocumentsFtsSchema, supportsContentlessDelete } from "../src/storage/fts-index.js";
 
 let workDir: string;
 

@@ -8,22 +8,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
+  type Store,
+} from "../src/store.js";
+import type { Database } from "../src/storage/db.js";
+import { VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, partitionRowKey, resolveCollectionId, vecInteger } from "../src/storage/vec-layout.js";
+import {
   hashContent,
   insertContent,
   insertDocument,
   deactivateDocument,
+} from "../src/storage/documents.js";
+import {
   deleteInactiveDocuments,
   cleanupOrphanedContent,
   countOrphanedContent,
   previewCleanup,
   repackVectors,
   runCleanup,
-  searchVec,
   vectorTableLayout,
-  type Store,
-} from "../src/store.js";
-import type { Database } from "../src/storage/db.js";
-import { VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, partitionRowKey, resolveCollectionId, vecInteger } from "../src/storage/vec-layout.js";
+} from "../src/storage/maintenance.js";
+import { searchVec } from "../src/retrieval/vector-search.js";
 
 let store: Store | null = null;
 

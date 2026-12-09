@@ -418,3 +418,6 @@ export function splitGlobMask(mask: string): string[] {
   if (trimmed) parts.push(trimmed);
   return parts.length > 0 ? parts : [mask];
 }
+
+/** Default collection glob when none is configured. */
+export const DEFAULT_GLOB = "**/*.md";

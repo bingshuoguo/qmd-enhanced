@@ -48,7 +48,7 @@ import {
   type McpLifecycle,
   type McpTeardownSteps,
 } from "../src/mcp/server.js";
-import { _resetProductionModeForTesting } from "../src/store.js";
+import { _resetProductionModeForTesting } from "../src/storage/schema.js";
 
 function delay(ms: number): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();

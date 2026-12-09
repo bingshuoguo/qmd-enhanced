@@ -104,12 +104,6 @@ import { RemoteEmbedder, type RemoteEmbedOptions } from "./remote-embed.js";
 import { JevReranker, isJevModel, type JevRerankOptions } from "./jev.js";
 import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel, isRemoteEmbedModel } from "../core/model-presets.js";
 import { type RerankDocument, type RerankResult, type RerankDocumentResult } from "./llm-types.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { isQwen3EmbeddingModel, formatQueryForEmbedding, formatDocForEmbedding } from "../core/embedding-contract.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { type RerankDocumentResult, type RerankResult, type RerankDocument } from "./llm-types.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { LFM2_GENERATE_MODEL, LFM2_INSTRUCT_MODEL, DEFAULT_EMBED_MODEL_URI, QWEN3_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, EMBED_MODEL_ALIASES, normalizeEmbedModelAlias, getEmbedModelDisplayAlias, parseLanguagePreset, defaultEmbedModelForLang, resolveEmbedModel, resolveGenerateModel, resolveRerankModel, resolveModels, type LanguagePreset, type ModelResolutionConfig, type ModelResolutionOptions } from "../core/model-presets.js";
 
 // =============================================================================
 // Embedding Formatting Functions

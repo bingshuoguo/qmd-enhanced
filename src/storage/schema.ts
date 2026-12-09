@@ -88,7 +88,7 @@ export function verifySqliteVecLoaded(db: Database): void {
 let _sqliteVecAvailable: boolean | null = null;
 
 /**
- * Segment CJK text for FTS5 indexing (delegates to `src/cjk.ts:tokenizeForIndex`).
+ * Segment CJK text for FTS5 indexing (delegates to `src/core/zh-tokenizer.ts:tokenizeForIndex`).
  * Pure Latin/code text passes through untouched so `porter unicode61` keeps
  * exact identifier and stemming semantics.
  */
@@ -250,7 +250,7 @@ export function initializeDatabase(db: Database, options?: CreateStoreOptions): 
 
   // FTS - index filepath (collection/path), title, headings, and content.
   // Do not CREATE VIRTUAL TABLE here as an autocommit statement: FTS5
-  // IF NOT EXISTS races under WAL (see src/fts-index.ts).
+  // IF NOT EXISTS races under WAL (see src/storage/fts-index.ts).
   ensureDocumentsFtsSchema(db, getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION);
   runStoreMigrations(db, {
     installFtsSyncTriggers,

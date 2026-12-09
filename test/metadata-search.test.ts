@@ -10,20 +10,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
-  searchFTS,
-  searchVec,
-  structuredSearch,
-  insertContent,
-  insertDocument,
-  insertEmbedding,
-  hashContent,
-  DEFAULT_EMBED_MODEL,
   type Store,
 } from "../src/store.js";
 import { replaceDocumentMetadata, syncDocumentMetadata } from "../src/storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 import { parseMetadataFilter, type MetadataFilter } from "../src/core/metadata-filter.js";
 import type { Database, SQLiteValue } from "../src/storage/db.js";
+import { searchFTS } from "../src/retrieval/fts-search.js";
+import { searchVec } from "../src/retrieval/vector-search.js";
+import { structuredSearch } from "../src/retrieval/hybrid.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { insertEmbedding } from "../src/storage/vectors.js";
+import { DEFAULT_EMBED_MODEL } from "../src/core/model-presets.js";
 
 let testDir: string;
 let store: Store;

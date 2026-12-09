@@ -15,9 +15,10 @@
  * the same process memory this worker measures; the baseline is taken after the
  * fixture so only the query's growth counts against the budget.
  */
-import { createStore, maybeAdoptLegacyEmbeddingFingerprint } from "../../src/store.ts";
+import { createStore } from "../../src/store.ts";
 import { peakRssBytes } from "./heap-limit.ts";
 import { LEGACY_ADOPTION_STUB_MODEL, LegacyAdoptionStubLlm } from "./legacy-adoption-stub-llm.ts";
+import { maybeAdoptLegacyEmbeddingFingerprint } from "../../src/indexing/embed.js";
 
 // What the adoption query may add. One sample body is 64 KiB, so a spike
 // anywhere near this is the per-chunk (per-path) join.

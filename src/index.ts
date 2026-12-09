@@ -31,7 +31,7 @@ export type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
 export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./runtime/jev.js";
 export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDecisionModel } from "./runtime/jev.js";
 export { createCommandProcessor } from "./runtime/processors.js";
-export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./runtime/processors.js";
+export type { DocumentProcessor, ProcessorInput, ProcessorDocument } from "./runtime/processors.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { requireProcessor } from "./indexing/processor-store.js";
 import type {
@@ -157,6 +157,9 @@ import {
   type StructuredSearchOptions,
   type SearchHooks,
 } from "./retrieval/hybrid.js";
+export { type CommandProcessorSpec } from "./core/processor-spec.js";
+export { type ChunkStrategy } from "./indexing/chunker-legacy.js";
+export { getDefaultDbPath } from "./storage/schema.js";
 
 // Re-export types for SDK consumers
 export type {
@@ -224,7 +227,6 @@ export { extractSnippet, addLineNumbers, DEFAULT_MULTI_GET_MAX_BYTES };
 // Re-export the embed busy error so SDK callers can recognize a run that lost
 // the index's embed lock to another process instead of retrying blindly.
 export { EmbedLockBusyError };
-export type { ChunkStrategy } from "./store.js";
 
 // Re-export the per-store collection config ownership API. Each store binds one
 // scope; consumers can build scopes directly to mirror the CLI's behavior.
@@ -233,7 +235,6 @@ export { PendingRenameError, CorruptPendingRenameError, ConfigLockTimeoutError, 
 export type { ConfigSourceOptions, ConfigMirror };
 
 // Re-export getDefaultDbPath for CLI/MCP that need the default database location
-export { getDefaultDbPath } from "./store.js";
 
 // Re-export Maintenance class for CLI housekeeping operations
 export { Maintenance } from "./maintenance.js";

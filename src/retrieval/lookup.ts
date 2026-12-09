@@ -17,7 +17,7 @@ import { getStoreCollections } from "../storage/collections.js";
 import { escapeLikePattern } from "../storage/queries.js";
 import { getContextForFile } from "../storage/contexts.js";
 
-export const DEFAULT_MULTI_GET_MAX_BYTES = 64 * 1024;
+export const DEFAULT_MULTI_GET_MAX_BYTES = 64 * 1024; // 64KB
 
 function levenshtein(a: string, b: string): number {
   const m = a.length, n = b.length;

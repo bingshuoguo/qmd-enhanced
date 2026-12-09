@@ -1,7 +1,7 @@
 /**
  * qmd process identity: parse pidfile contents and decide whether a PID is a
  * live qmd process. Shared by the MCP daemon pidfile (cli/mcp-pid.ts) and
- * the embed lock (cli/embed-lock.ts).
+ * the embed lock (indexing/embed-lock.ts).
  */
 
 import { existsSync, readFileSync } from "node:fs";

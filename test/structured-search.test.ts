@@ -15,17 +15,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
-  hashContent,
-  insertContent,
-  insertDocument,
-  searchFTS,
-  structuredSearch,
-  validateSemanticQuery,
-  validateLexQuery,
-  type ExpandedQuery,
   type Store,
 } from "../src/store.js";
 import { disposeDefaultLlamaCpp } from "../src/runtime/llm.js";
+import { hashContent, insertContent, insertDocument } from "../src/storage/documents.js";
+import { searchFTS, validateSemanticQuery, validateLexQuery } from "../src/retrieval/fts-search.js";
+import { structuredSearch } from "../src/retrieval/hybrid.js";
+import { type ExpandedQuery } from "../src/core/results.js";
 
 // =============================================================================
 // parseStructuredQuery Tests (CLI Parser)

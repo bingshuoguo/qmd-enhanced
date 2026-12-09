@@ -23,10 +23,6 @@ import {
 } from "../core/text.js";
 import { type RankedResult } from "../core/results.js";
 import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain } from "../core/explain.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { shouldSkipExpansionForQuery } from "./expansion.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { selectBestChunkForRerank, type RerankChunkSelection } from "./passages.js";
 
 // =============================================================================
 // Constants

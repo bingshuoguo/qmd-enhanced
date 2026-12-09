@@ -20,16 +20,14 @@ import {
 } from "../src/index.js";
 import {
   createStore as createInternalStore,
-  insertContent,
-  insertDocument,
-  hashContent,
-  syncConfigToDb,
-  _resetProductionModeForTesting,
 } from "../src/store.js";
 import { replaceDocumentMetadata } from "../src/storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
 import type { CollectionConfig } from "../src/config/collections.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { syncConfigToDb } from "../src/storage/collections.js";
+import { _resetProductionModeForTesting } from "../src/storage/schema.js";
 
 let testDir: string;
 

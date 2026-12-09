@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { buildRrfTrace, reciprocalRankFusion, type RankedResult } from "../src/store.js";
+import { buildRrfTrace, reciprocalRankFusion } from "../src/retrieval/fusion.js";
+import { type RankedResult } from "../src/core/results.js";
 
 describe("buildRrfTrace", () => {
   test("matches reciprocalRankFusion totals and records per-list contributions", () => {

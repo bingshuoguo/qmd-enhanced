@@ -12,10 +12,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   createStore,
-  hybridQuery,
-  insertEmbedding,
-  retrieveForBenchmark,
-  type SearchResult,
   type Store,
 } from "../src/store.js";
 import {
@@ -28,6 +24,9 @@ import {
 } from "../src/bench/bench.js";
 import type { QMDStore } from "../src/index.js";
 import { loadBenchmarkV2, loadRetrievalProfile } from "../src/bench/qrels.js";
+import { hybridQuery, retrieveForBenchmark } from "../src/retrieval/hybrid.js";
+import { insertEmbedding } from "../src/storage/vectors.js";
+import { type SearchResult } from "../src/core/results.js";
 
 const temporaryDirectories: string[] = [];
 

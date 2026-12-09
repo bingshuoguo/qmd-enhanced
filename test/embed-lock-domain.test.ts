@@ -25,13 +25,6 @@ import { LlamaCpp, type EmbeddingResult } from "../src/runtime/llm.js";
 import type { Database } from "../src/storage/db.js";
 import {
   createStore,
-  generateEmbeddings,
-  hashContentSync,
-  extractTitle,
-  insertContent,
-  insertDocument,
-  EmbedLockBusyError,
-  type EmbedResult,
   type Store,
 } from "../src/store.js";
 import {
@@ -41,6 +34,13 @@ import {
 } from "../src/index.js";
 import { acquireEmbedLock, embedLockPathForDb } from "../src/indexing/embed-lock.js";
 import type { CollectionConfig } from "../src/config/collections.js";
+import { generateEmbeddings, EmbedLockBusyError, type EmbedResult } from "../src/indexing/embed.js";
+import {
+  hashContentSync,
+  extractTitle,
+  insertContent,
+  insertDocument,
+} from "../src/storage/documents.js";
 
 let testDir: string;
 let dbPath: string;

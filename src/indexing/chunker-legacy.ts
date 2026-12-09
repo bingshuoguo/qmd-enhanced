@@ -8,8 +8,6 @@ import {
 } from "../core/embedding-contract.js";
 import { snapOffSurrogateBoundary, estimateCharsPerToken } from "../core/text.js";
 import { type BreakPoint } from "./break-point.js";
-// Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { type BreakPoint } from "./break-point.js";
 
 
 /**

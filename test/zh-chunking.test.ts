@@ -11,9 +11,9 @@ import {
 } from "../src/core/markdown.js";
 import {
   chunkDocumentByTokensStructured,
-  estimateCharsPerToken,
   type TokenChunkTokenizer,
 } from "../src/indexing/chunker.js";
+import { estimateCharsPerToken } from "../src/core/text.js";
 
 /**
  * Deterministic mock tokenizer reflecting Stage 0 empirical compression ratios:

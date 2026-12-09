@@ -14,10 +14,6 @@ import {
   withConfigLocked,
   type CollectionConfig,
 } from "../../config/collections.js";
-import {
-  DEFAULT_EMBED_MODEL,
-  inspectDocumentsFtsSchema,
-} from "../../store.js";
 import { RemoteEmbedder } from "../../runtime/remote-embed.js";
 import { readBoundedRegularDictFile, resolveZhDictPath } from "../../core/zh-tokenizer.js";
 import { qmdHomedir } from "../../core/paths.js";
@@ -40,6 +36,8 @@ import {
 import {
   getHashesNeedingEmbedding,
 } from "../../storage/health.js";
+import { DEFAULT_EMBED_MODEL } from "../../core/model-presets.js";
+import { inspectDocumentsFtsSchema } from "../../storage/fts-index.js";
 
 function expandHomePath(raw: string): string {
   const trimmed = raw.trim();

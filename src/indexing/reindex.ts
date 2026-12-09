@@ -131,7 +131,7 @@ const UNTRUSTED_SYNC_MTIME = -1;
 /**
  * Maximum file size to index — prevents OOM on accidental binary inclusion.
  */
-export const REINDEX_MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const REINDEX_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
 /**
  * Deactivate a previously indexed file that can no longer be indexed (it

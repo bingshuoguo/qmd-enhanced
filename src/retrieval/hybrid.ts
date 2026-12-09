@@ -3,6 +3,10 @@
  * route, fuse, select passages, rerank, rank-fuse, dedup), hybridQuery,
  * structuredSearch for caller-supplied expansions, vectorSearchQuery, and the
  * benchmark entry point.
+ *
+ * These are standalone functions (not Store methods) because they orchestrate
+ * Store primitives; they take the store as their first argument so the CLI and
+ * MCP share one pipeline.
  */
 
 import { type ExpandedQuery, type SearchResult, type RankedResult } from "../core/results.js";

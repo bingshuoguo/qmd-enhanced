@@ -1,10 +1,6 @@
 // `qmd search`, `qmd vsearch`, `qmd query`, structured queries, and metadata filter parsing.
 
 import type { Database } from "../../storage/db.js";
-import {
-  DEFAULT_EMBED_MODEL,
-  DEFAULT_RERANK_MODEL,
-} from "../../store.js";
 import { countDocumentsPendingMetadata } from "../../storage/metadata-store.js";
 import {
   parseMetadataFilter,
@@ -34,6 +30,7 @@ import {
   vectorSearchQuery,
   structuredSearch,
 } from "../../retrieval/hybrid.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL } from "../../core/model-presets.js";
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {

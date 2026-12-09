@@ -6,9 +6,6 @@ import { requireProcessor } from "../../indexing/processor-store.js";
 import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../../indexing/embed-lock.js";
 import { readFileSync, statSync } from "fs";
-import {
-  DEFAULT_GLOB,
-} from "../../store.js";
 import { syncDocumentMetadata } from "../../storage/metadata-store.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../config/collections.js";
 import { isCollectionPathInsideProject, isLocalConfigPath } from "../../config/trust.js";
@@ -69,6 +66,7 @@ import {
   generateEmbeddings,
   EmbedLockBusyError,
 } from "../../indexing/embed.js";
+import { DEFAULT_GLOB } from "../../core/paths.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).

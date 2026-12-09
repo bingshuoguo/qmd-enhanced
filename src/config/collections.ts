@@ -234,7 +234,7 @@ function sourceStateFrom(options?: ConfigSourceOptions): ConfigSourceState {
  *
  *   - every mutation and every whole-file save holds an exclusive write
  *     transaction on a sidecar database beside the config (the same mechanism
- *     `src/trust.ts` and `qmd embed` use), so two processes cannot both read
+ *     `src/config/trust.ts` and `qmd embed` use), so two processes cannot both read
  *     the same base version and then overwrite each other's change;
  *   - a save publishes by writing a sibling temp file, fsyncing it, and
  *     renaming it over the config, so readers (lock-free `load`, an editor, a

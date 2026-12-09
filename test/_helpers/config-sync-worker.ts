@@ -22,7 +22,8 @@
 import { readSync } from "node:fs";
 import { CollectionConfigScope } from "../../src/config/collections.ts";
 import { sleepSync } from "../../src/storage/db.ts";
-import { createStore, syncConfigToDb } from "../../src/store.ts";
+import { createStore } from "../../src/store.ts";
+import { syncConfigToDb } from "../../src/storage/collections.js";
 
 /**
  * Transient stdin read failures: no byte buffered yet (`EAGAIN`, with
