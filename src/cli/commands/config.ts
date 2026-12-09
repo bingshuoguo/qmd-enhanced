@@ -25,19 +25,13 @@ import {
   inspectDocumentsFtsSchema,
   syncConfigToDb,
 } from "../../store.js";
-import {
-  defaultEmbedModelForLang,
-  getEmbedModelDisplayAlias,
-  normalizeEmbedModelAlias,
-  parseLanguagePreset,
-  resolveModels,
-} from "../../llm.js";
 import { isRemoteEmbedModel, RemoteEmbedder } from "../../remote-embed.js";
 import { containsHan, readBoundedRegularDictFile, resolveZhDictPath } from "../../cjk.js";
 import { qmdHomedir } from "../../paths.js";
 import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import { c } from "../term.js";
+import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels } from "../../core/model-presets.js";
 
 function expandHomePath(raw: string): string {
   const trimmed = raw.trim();

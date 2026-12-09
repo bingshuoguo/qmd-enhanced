@@ -76,7 +76,6 @@ import {
 } from "./store.js";
 import {
   LlamaCpp,
-  resolveEmbedModel,
   withLLMSessionForLlm,
 } from "./llm.js";
 export { RemoteEmbedder } from "./remote-embed.js";
@@ -130,6 +129,7 @@ import {
   type NamedCollection,
   type ContextMap,
 } from "./collections.js";
+import { resolveEmbedModel } from "./core/model-presets.js";
 
 // Re-export types for SDK consumers
 export type {

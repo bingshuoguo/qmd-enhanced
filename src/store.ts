@@ -116,9 +116,6 @@ import {
   formatQueryForEmbedding,
   formatDocForEmbedding,
   withLLMSessionForLlm,
-  DEFAULT_EMBED_MODEL_URI,
-  DEFAULT_RERANK_MODEL_URI,
-  DEFAULT_GENERATE_MODEL_URI,
   type RerankDocument,
   type ILLMSession,
 } from "./llm.js";
@@ -141,6 +138,7 @@ import {
   parseMetadataJson,
   type MetadataKeyOverview,
 } from "./metadata-store.js";
+import { DEFAULT_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI } from "./core/model-presets.js";
 
 // =============================================================================
 // Configuration

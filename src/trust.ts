@@ -49,7 +49,7 @@ import { qmdHomedir } from "./paths.js";
 import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./processors.js";
 import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./remote-embed.js";
 import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./jev.js";
-import { normalizeEmbedModelAlias } from "./llm.js";
+import { normalizeEmbedModelAlias } from "./core/model-presets.js";
 
 /** A collection's pre-update hook, as it will be executed. */
 export type UpdateHook = {

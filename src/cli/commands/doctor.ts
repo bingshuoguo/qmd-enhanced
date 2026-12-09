@@ -38,7 +38,6 @@ import {
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   isDarwinMetalMitigationActive,
-  getEmbedModelDisplayAlias,
 } from "../../llm.js";
 import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
@@ -61,6 +60,7 @@ import {
   resolveModelsForCli,
 } from "../context.js";
 import { readPackageJson } from "../help.js";
+import { getEmbedModelDisplayAlias } from "../../core/model-presets.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

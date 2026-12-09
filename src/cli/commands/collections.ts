@@ -32,12 +32,6 @@ import {
 } from "../../metadata-store.js";
 import { formatMetadataKeySummaries, formatMetadataOverview } from "../../metadata-format.js";
 import {
-  resolveModels,
-  parseLanguagePreset,
-  defaultEmbedModelForLang,
-  type LanguagePreset,
-} from "../../llm.js";
-import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,
   addContext as yamlAddContext,
@@ -70,6 +64,7 @@ import {
   warnPendingMetadata,
 } from "./search.js";
 import { indexFiles } from "./indexing.js";
+import { resolveModels, parseLanguagePreset, defaultEmbedModelForLang, type LanguagePreset } from "../../core/model-presets.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {

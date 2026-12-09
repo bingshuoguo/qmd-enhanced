@@ -40,7 +40,7 @@ import {
 } from "../store.js";
 import { isRemoteEmbedModel } from "../remote-embed.js";
 import { isJevModel } from "../jev.js";
-import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR, resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../llm.js";
+import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../llm.js";
 import {
   formatSearchResults,
   formatDocuments,
@@ -108,6 +108,7 @@ import {
   collectionMetadata,
   parseCliMetadataOptions,
 } from "./commands/collections.js";
+import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../core/model-presets.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";

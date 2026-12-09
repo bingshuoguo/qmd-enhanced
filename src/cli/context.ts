@@ -6,9 +6,10 @@ import { resolve as pathResolve } from "path";
 import { homedir, resolve, createStore, getDefaultDbPath, syncConfigToDb, invalidateConfigHash } from "../store.js";
 import { RemoteEmbedder, isRemoteEmbedModel } from "../remote-embed.js";
 import { JevReranker, isJevModel } from "../jev.js";
-import { setDefaultLlamaCpp, LlamaCpp, resolveModels } from "../llm.js";
+import { setDefaultLlamaCpp, LlamaCpp } from "../llm.js";
 import { loadConfig, updateConfig, withConfigLocked, type CollectionConfig } from "../collections.js";
 import { isConfigTrusted, localConfigIsFullyTrusted, sanitizeConfigForTrust } from "./config-trust.js";
+import { resolveModels } from "../core/model-presets.js";
 
 // =============================================================================
 // Store/DB lifecycle (no legacy singletons in store.ts)
