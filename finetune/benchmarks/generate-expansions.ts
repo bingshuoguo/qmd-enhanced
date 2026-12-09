@@ -67,7 +67,7 @@ if (platform() === "darwin" && !process.env.GGML_METAL_NO_RESIDENCY) {
   process.env.GGML_METAL_NO_RESIDENCY = "1";
 }
 
-const { LlamaCpp } = await import("../../src/llm.js");
+const { LlamaCpp } = await import("../../src/runtime/llm.js");
 const llm = new LlamaCpp({
   generateModel: values.model,
   inactivityTimeoutMs: 0,

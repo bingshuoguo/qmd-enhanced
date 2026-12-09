@@ -103,7 +103,7 @@ for (const [sourceId, source] of sources) {
 const dbPath = resolve(values.db ?? join(runDir, "index.sqlite"));
 if (!existsSync(dbPath)) throw new Error(`Experiment index does not exist: ${dbPath}`);
 applyLlamaEnvMitigation();
-const { LlamaCpp } = await import("../../../src/llm.js");
+const { LlamaCpp } = await import("../../../src/runtime/llm.js");
 const firstProfile = sources.get(sourceIds[0]!)!.profile;
 const store = createStore(dbPath);
 const llm = new LlamaCpp({
