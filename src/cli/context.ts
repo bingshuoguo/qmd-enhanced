@@ -1,6 +1,6 @@
 // Store/index lifecycle and model resolution for the CLI (the only mutable CLI state).
 
-import type { Database } from "../db.js";
+import type { Database } from "../storage/db.js";
 import { mcpDaemonStateFiles } from "./mcp-pid.js";
 import { resolve as pathResolve } from "path";
 import { createStore, getDefaultDbPath, syncConfigToDb, invalidateConfigHash } from "../store.js";

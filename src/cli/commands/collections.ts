@@ -1,6 +1,6 @@
 // Collection and context management, metadata discovery, and `qmd init`.
 
-import type { Database } from "../../db.js";
+import type { Database } from "../../storage/db.js";
 import { join as pathJoin, resolve as pathResolve } from "path";
 import { realpathSync, existsSync, mkdirSync } from "fs";
 import {
@@ -23,7 +23,7 @@ import {
   MetadataBindingBudgetError,
   type ListMetadataOptions,
   type ListMetadataResult,
-} from "../../metadata-store.js";
+} from "../../storage/metadata-store.js";
 import { formatMetadataKeySummaries, formatMetadataOverview } from "../../metadata-format.js";
 import {
   getCollection as getCollectionFromYaml,

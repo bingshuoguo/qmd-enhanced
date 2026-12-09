@@ -44,7 +44,7 @@ import {
   PendingRenameError,
   type CollectionConfig,
 } from "../src/collections.js";
-import { openDatabase, type Database } from "../src/db.js";
+import { openDatabase, type Database } from "../src/storage/db.js";
 import {
   createStore as createInternalStore,
   extractTitle,

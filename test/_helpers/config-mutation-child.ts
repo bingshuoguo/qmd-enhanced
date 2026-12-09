@@ -23,7 +23,7 @@
  */
 import { readSync } from "node:fs";
 import { CollectionConfigScope } from "../../src/collections.ts";
-import { sleepSync } from "../../src/db.ts";
+import { sleepSync } from "../../src/storage/db.ts";
 
 /**
  * Transient stdin read failures: no byte buffered yet (`EAGAIN`, with

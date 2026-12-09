@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isBun } from "../src/db.js";
+import { isBun } from "../src/storage/db.js";
 import { chunkDocumentByTokens, createStore, extractTitle, formatDocForEmbedding, getEmbeddingVectorSamples, type Store } from "../src/store.js";
 import { checkEmbeddingVectorSamples } from "../src/cli/qmd.js";
 import { setDefaultLlamaCpp, LlamaCpp } from "../src/runtime/llm.js";

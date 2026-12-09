@@ -33,7 +33,7 @@ import {
   EmbedLockBusyError,
   type ChunkStrategy,
 } from "../../store.js";
-import { syncDocumentMetadata } from "../../metadata-store.js";
+import { syncDocumentMetadata } from "../../storage/metadata-store.js";
 import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../collections.js";
 import { isCollectionPathInsideProject, isLocalConfigPath } from "../../trust.js";

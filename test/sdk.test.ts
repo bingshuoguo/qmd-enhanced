@@ -23,7 +23,7 @@ import {
   type ExpandQueryOptions,
 } from "../src/index.js";
 import { setDefaultLlamaCpp } from "../src/runtime/llm.js";
-import { VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE } from "../src/vec-layout.js";
+import { VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE } from "../src/storage/vec-layout.js";
 
 // =============================================================================
 // Test Helpers

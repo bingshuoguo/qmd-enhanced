@@ -3,7 +3,7 @@
  */
 
 import { describe, test, expect, afterEach } from "vitest";
-import { openDatabase } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

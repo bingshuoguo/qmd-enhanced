@@ -6,8 +6,8 @@
  */
 
 import { describe, test, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { openDatabase, loadSqliteVec } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase, loadSqliteVec } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import { getDefaultLlamaCpp, disposeDefaultLlamaCpp } from "../src/runtime/llm.js";
 import { unlinkSync } from "node:fs";
 import { mkdtemp, writeFile, readdir, unlink, rmdir } from "node:fs/promises";
@@ -17,9 +17,9 @@ import YAML from "yaml";
 import type { CollectionConfig } from "../src/collections.js";
 import { setConfigIndexName } from "../src/collections.js";
 import { syncConfigToDb } from "../src/store.js";
-import { initializeMetadataSchema } from "../src/metadata-store.js";
-import { VEC_TABLE, createVectorMetadataTables, vecLayout } from "../src/vec-layout.js";
-import { migrateVectorLayout } from "../src/store-migrations.js";
+import { initializeMetadataSchema } from "../src/storage/metadata-store.js";
+import { VEC_TABLE, createVectorMetadataTables, vecLayout } from "../src/storage/vec-layout.js";
+import { migrateVectorLayout } from "../src/storage/migrations.js";
 
 // =============================================================================
 // Test Database Setup

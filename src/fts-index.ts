@@ -27,7 +27,7 @@
  *     tokenizer versions across stores or dictionary updates.
  */
 
-import { openDatabase, type Database } from "./db.js";
+import { openDatabase, type Database } from "./storage/db.js";
 import {
   captureZhDictSnapshot,
   deserializeZhDictSnapshot,

@@ -59,7 +59,7 @@
 
 import { readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isBusyError, openDatabase, sleepSync, type Database } from "../db.js";
+import { isBusyError, openDatabase, sleepSync, type Database } from "../storage/db.js";
 import { isQmdMcpPid, parsePidfileContent } from "../runtime/process-identity.js";
 
 /**

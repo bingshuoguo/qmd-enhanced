@@ -11,7 +11,7 @@
  *   const store = createStore();
  */
 
-import { openDatabase, loadSqliteVec } from "./db.js";
+import { openDatabase, loadSqliteVec } from "./storage/db.js";
 // The embed lock is the one crash-safe cross-process domain for embedding this
 // index; store.ts is where every embed entry point (SDK, CLI, direct calls)
 // funnels through, so it joins that domain here rather than in each caller.
@@ -47,14 +47,14 @@ import {
   vecTableReadable,
   type MissingPartitionRow,
   type VecLayout,
-} from "./vec-layout.js";
+} from "./storage/vec-layout.js";
 import {
   FTS_SYNC_TRIGGERS_VERSION,
   getUserVersion,
   migrateVectorLayout,
   runStoreMigrations,
   type VectorMigrationProgress,
-} from "./store-migrations.js";
+} from "./storage/migrations.js";
 import {
   extractQueryTerms,
   tokenizeForIndex,
@@ -100,7 +100,7 @@ import {
   shouldUseConvexFusion,
   type ConvexTrace,
 } from "./hybrid-fusion.js";
-import type { Database, SQLiteValue } from "./db.js";
+import type { Database, SQLiteValue } from "./storage/db.js";
 import picomatch from "picomatch";
 import { createHash } from "crypto";
 import { readFileSync, realpathSync, statSync, mkdirSync } from "node:fs";
@@ -134,7 +134,7 @@ import {
   listMetadataCollectionSummaries,
   parseMetadataJson,
   type MetadataKeyOverview,
-} from "./metadata-store.js";
+} from "./storage/metadata-store.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI } from "./core/model-presets.js";
 import {
   containsCjk,

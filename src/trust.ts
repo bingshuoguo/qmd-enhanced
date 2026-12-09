@@ -44,7 +44,7 @@ import { createHash, randomBytes } from "crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 import { getConfigDir } from "./collections.js";
-import { openDatabase } from "./db.js";
+import { openDatabase } from "./storage/db.js";
 import { qmdHomedir } from "./core/paths.js";
 import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./runtime/processors.js";
 import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./runtime/remote-embed.js";

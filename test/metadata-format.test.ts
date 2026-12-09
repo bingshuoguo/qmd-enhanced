@@ -8,7 +8,7 @@ import * as childProcess from "node:child_process";
 
 import { describe, test, expect } from "vitest";
 import { formatMetadataKeySummaries, formatMetadataOverview, type FormatMetadataOptions } from "../src/metadata-format.js";
-import type { ListMetadataResult, MetadataKeyTypeSummary } from "../src/metadata-store.js";
+import type { ListMetadataResult, MetadataKeyTypeSummary } from "../src/storage/metadata-store.js";
 import type { MetadataScalar } from "../src/core/metadata.js";
 
 const OPTIONS: FormatMetadataOptions = {

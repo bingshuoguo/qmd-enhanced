@@ -64,7 +64,7 @@
  */
 
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { isBusyError, openDatabase, type Database } from "../db.js";
+import { isBusyError, openDatabase, type Database } from "../storage/db.js";
 import { parsePidfileContent, classifyProcessIdentity, isQmdMcpPid } from "../runtime/process-identity.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { looksLikeQmdMcpCommand, readProcessCmdline, parsePidfileContent, classifyProcessIdentity, isQmdMcpPid } from "../runtime/process-identity.js";

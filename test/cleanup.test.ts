@@ -22,8 +22,8 @@ import {
   vectorTableLayout,
   type Store,
 } from "../src/store.js";
-import type { Database } from "../src/db.js";
-import { VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, partitionRowKey, resolveCollectionId, vecInteger } from "../src/vec-layout.js";
+import type { Database } from "../src/storage/db.js";
+import { VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, partitionRowKey, resolveCollectionId, vecInteger } from "../src/storage/vec-layout.js";
 
 let store: Store | null = null;
 

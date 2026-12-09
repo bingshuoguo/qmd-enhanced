@@ -7,7 +7,7 @@ import { describe, test, expect, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDatabase, loadSqliteVec, type Database } from "../src/db.js";
+import { openDatabase, loadSqliteVec, type Database } from "../src/storage/db.js";
 import { createStore, insertContent, insertDocument, type Store } from "../src/store.js";
 import {
   VECTOR_PARTITION_VERSION,
@@ -16,7 +16,7 @@ import {
   runStoreMigrations,
   type VectorMigrationPhase,
   type VectorMigrationProgress,
-} from "../src/store-migrations.js";
+} from "../src/storage/migrations.js";
 import {
   LEGACY_VEC_TABLE,
   VEC_ROWS_TABLE,
@@ -25,7 +25,7 @@ import {
   resolveCollectionId,
   vecInteger,
   vecLayout,
-} from "../src/vec-layout.js";
+} from "../src/storage/vec-layout.js";
 
 let store: Store | null = null;
 let extra: Database[] = [];

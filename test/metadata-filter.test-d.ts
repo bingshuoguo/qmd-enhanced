@@ -15,7 +15,7 @@ import {
   type MetadataMatch,
   type MetadataPredicate,
 } from "../src/core/metadata-filter.js";
-import type { ListMetadataOptions } from "../src/metadata-store.js";
+import type { ListMetadataOptions } from "../src/storage/metadata-store.js";
 
 describe("MetadataPredicate", () => {
   test("filter and match are the one grammar over different conditions", () => {

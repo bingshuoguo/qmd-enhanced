@@ -1,6 +1,6 @@
 // `qmd status` and `qmd doctor` diagnostics.
 
-import { type Database, isBun } from "../../db.js";
+import { type Database, isBun } from "../../storage/db.js";
 import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.js";
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
@@ -27,8 +27,8 @@ import {
   inspectDocumentsFtsSchema,
   maybeAdoptLegacyEmbeddingFingerprint,
 } from "../../store.js";
-import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../metadata-store.js";
-import { hasVectorIndex, storedEmbedding } from "../../vec-layout.js";
+import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../storage/metadata-store.js";
+import { hasVectorIndex, storedEmbedding } from "../../storage/vec-layout.js";
 import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
 import { isJevModel } from "../../runtime/jev.js";
 import {

@@ -1,8 +1,8 @@
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
-import type { Database } from "./db.js";
-import { syncDocumentMetadata } from "./metadata-store.js";
+import type { Database } from "./storage/db.js";
+import { syncDocumentMetadata } from "./storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION } from "./core/metadata.js";
 import {
   insertContent, insertDocument, updateDocument, updateDocumentTitle, deactivateDocument,

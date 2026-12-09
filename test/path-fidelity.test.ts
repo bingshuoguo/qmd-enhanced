@@ -27,8 +27,8 @@ import { spawn } from "child_process";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import YAML from "yaml";
-import { openDatabase } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
   createStore,
   toVirtualPath,

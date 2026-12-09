@@ -62,7 +62,7 @@ import {
   parseExpansionsJsonl,
 } from "./qrels.js";
 import { validateBenchmarkRunName } from "./run-name.js";
-import { VEC_ROWS_TABLE, VEC_TABLE } from "../vec-layout.js";
+import { VEC_ROWS_TABLE, VEC_TABLE } from "../storage/vec-layout.js";
 import type {
   BenchmarkFixture,
   BenchmarkQuery,

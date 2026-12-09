@@ -6,7 +6,7 @@
 
 import { existsSync } from "node:fs";
 import { resolve as pathResolve } from "node:path";
-import type { Database } from "../../db.js";
+import type { Database } from "../../storage/db.js";
 import {
   getConfigPath,
   loadConfig,

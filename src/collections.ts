@@ -30,7 +30,7 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { randomBytes } from "crypto";
 import { qmdHomedir } from "./core/paths.js";
-import { isBusyError, openDatabase } from "./db.js";
+import { isBusyError, openDatabase } from "./storage/db.js";
 import YAML from "yaml";
 import type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
 import type { JevRerankOptions } from "./runtime/jev.js";

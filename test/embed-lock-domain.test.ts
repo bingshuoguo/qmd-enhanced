@@ -22,7 +22,7 @@ import { join, relative } from "node:path";
 import YAML from "yaml";
 import type { Token as LlamaToken } from "node-llama-cpp";
 import { LlamaCpp, type EmbeddingResult } from "../src/runtime/llm.js";
-import type { Database } from "../src/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
   createStore,
   generateEmbeddings,

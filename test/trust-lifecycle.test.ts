@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { openDatabase, type Database } from "../src/db.js";
+import { openDatabase, type Database } from "../src/storage/db.js";
 import {
   getTrustFilePath,
   getTrustLockPath,

@@ -15,7 +15,7 @@ import {
   isLoopbackHostname,
   resolveOriginGuard,
 } from "../src/mcp/origin-guard.js";
-import { openDatabase } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
 import type { CollectionConfig } from "../src/collections.js";
 
 // =============================================================================

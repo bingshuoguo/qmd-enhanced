@@ -24,7 +24,7 @@ import {
   type MetadataExtractionResult,
   type MetadataScalar,
   type MetadataValueType,
-} from "./core/metadata.js";
+} from "../core/metadata.js";
 import {
   compileMetadataFilter,
   compileMetadataMatch,
@@ -32,7 +32,7 @@ import {
   type CompiledMetadataFilter,
   type MetadataFilter,
   type MetadataMatch,
-} from "./core/metadata-filter.js";
+} from "../core/metadata-filter.js";
 
 // =============================================================================
 // Schema

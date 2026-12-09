@@ -14,9 +14,9 @@ import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { setTimeout as sleep } from "timers/promises";
 import { buildEditorUri, termLink, resolveEmbedModelForCli } from "../src/cli/qmd.ts";
-import { openDatabase } from "../src/db.ts";
+import { openDatabase } from "../src/storage/db.ts";
 import { createStore, insertContent, insertDocument } from "../src/store.ts";
-import { VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE } from "../src/vec-layout.ts";
+import { VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE } from "../src/storage/vec-layout.ts";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../src/runtime/llm.ts";
 import { setConfigSource } from "../src/collections.ts";
 

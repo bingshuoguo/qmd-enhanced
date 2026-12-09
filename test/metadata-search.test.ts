@@ -20,10 +20,10 @@ import {
   DEFAULT_EMBED_MODEL,
   type Store,
 } from "../src/store.js";
-import { replaceDocumentMetadata, syncDocumentMetadata } from "../src/metadata-store.js";
+import { replaceDocumentMetadata, syncDocumentMetadata } from "../src/storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 import { parseMetadataFilter, type MetadataFilter } from "../src/core/metadata-filter.js";
-import type { Database, SQLiteValue } from "../src/db.js";
+import type { Database, SQLiteValue } from "../src/storage/db.js";
 
 let testDir: string;
 let store: Store;

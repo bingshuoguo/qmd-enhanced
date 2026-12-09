@@ -11,7 +11,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Database } from "../src/db.js";
+import type { Database } from "../src/storage/db.js";
 import type { CollectionConfig } from "../src/collections.js";
 import {
   createStore,

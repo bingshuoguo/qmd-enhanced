@@ -6,7 +6,7 @@ import { describe, test, expect } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { VEC_TABLE } from "../src/vec-layout.js";
+import { VEC_TABLE } from "../src/storage/vec-layout.js";
 import {
   homedir,
   resolve,

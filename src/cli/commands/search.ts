@@ -1,6 +1,6 @@
 // `qmd search`, `qmd vsearch`, `qmd query`, structured queries, and metadata filter parsing.
 
-import type { Database } from "../../db.js";
+import type { Database } from "../../storage/db.js";
 import {
   searchFTS,
   getContextForFile,
@@ -11,7 +11,7 @@ import {
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
 } from "../../store.js";
-import { countDocumentsPendingMetadata } from "../../metadata-store.js";
+import { countDocumentsPendingMetadata } from "../../storage/metadata-store.js";
 import {
   parseMetadataFilter,
   parseMetadataMatch,

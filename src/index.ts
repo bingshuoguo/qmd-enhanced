@@ -110,7 +110,7 @@ import {
   type MetadataKeyTypeSummary,
   type MetadataValueCount,
   type MetadataKeyOverview,
-} from "./metadata-store.js";
+} from "./storage/metadata-store.js";
 import {
   CollectionConfigScope,
   ConfigScopeClosedError,

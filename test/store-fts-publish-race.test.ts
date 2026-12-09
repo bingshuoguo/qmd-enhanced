@@ -22,8 +22,8 @@ import { unlink, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { openDatabase } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import { createStore, _setFtsRebuildBeforePublishHookForTesting } from "../src/store.js";
 import type { CollectionConfig } from "../src/collections.js";
 

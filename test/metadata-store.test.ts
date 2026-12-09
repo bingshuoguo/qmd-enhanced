@@ -23,7 +23,7 @@ import {
   replaceDocumentMetadata,
   countDocumentsPendingMetadata,
   getMetadataByFilepath,
-} from "../src/metadata-store.js";
+} from "../src/storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 
 let testDir: string;

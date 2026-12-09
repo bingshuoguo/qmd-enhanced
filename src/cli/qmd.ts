@@ -1,4 +1,4 @@
-import { openDatabase } from "../db.js";
+import { openDatabase } from "../storage/db.js";
 import { spawn as nodeSpawn } from "child_process";
 import {
   MCP_DAEMON_EXIT_SECTION_BUDGET_MS,

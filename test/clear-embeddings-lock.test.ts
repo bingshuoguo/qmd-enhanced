@@ -16,7 +16,7 @@ import { describe, test, expect, afterEach } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Database } from "../src/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
   clearAllEmbeddings,
   createStore,

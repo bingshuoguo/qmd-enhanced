@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, getEmbeddingFingerprint, runCleanup, type Store } from "../src/store.js";
-import { VEC_ROWS_TABLE, VEC_TABLE, resolveCollectionId, storedEmbedding, vecInteger } from "../src/vec-layout.js";
+import { VEC_ROWS_TABLE, VEC_TABLE, resolveCollectionId, storedEmbedding, vecInteger } from "../src/storage/vec-layout.js";
 import { checkEmbeddingVectorSamples } from "../src/cli/qmd.js";
 import { LlamaCpp, setDefaultLlamaCpp } from "../src/runtime/llm.js";
 
