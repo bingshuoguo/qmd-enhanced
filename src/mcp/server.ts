@@ -41,6 +41,7 @@ import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MOD
 import { decideLocalConfigGate, type SensitiveSnapshot } from "../trust.js";
 import { formatMetadataKeySummaries } from "../metadata-format.js";
 import { enableProductionMode } from "../store.js";
+import { getPublishedDbZhDictSnapshot } from "../fts-index.js";
 import { checkRequestOrigin, resolveOriginGuard } from "./origin-guard.js";
 
 // =============================================================================
@@ -485,8 +486,9 @@ Intent-aware lex (C++ performance, not sports):
         || searches?.[0]?.query
         || "";
 
+      const dictSnapshot = getPublishedDbZhDictSnapshot(store.internal.db);
       const filtered: SearchResultItem[] = results.map(r => {
-        const { line, snippet } = extractSnippet(r.body, primaryQuery, 300, r.bestChunkPos, r.bestChunk.length, intent);
+        const { line, snippet } = extractSnippet(r.body, primaryQuery, 300, r.bestChunkPos, r.bestChunk.length, intent, dictSnapshot);
         return {
           docid: `#${r.docid}`,
           file: r.displayPath,
@@ -2196,8 +2198,9 @@ export async function startMcpHttpServer(
           || searches.find((s) => s.type === 'vec')?.query
           || searches[0]?.query || "";
 
+        const dictSnapshot = getPublishedDbZhDictSnapshot(store.internal.db);
         const formatted = results.map(r => {
-          const { line, snippet } = extractSnippet(r.body, String(primaryQuery), 300, r.bestChunkPos, r.bestChunk.length, typeof params.intent === "string" ? params.intent : undefined);
+          const { line, snippet } = extractSnippet(r.body, String(primaryQuery), 300, r.bestChunkPos, r.bestChunk.length, typeof params.intent === "string" ? params.intent : undefined, dictSnapshot);
           return {
             docid: `#${r.docid}`,
             file: `qmd://${encodeQmdPath(r.displayPath)}`,

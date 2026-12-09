@@ -45,6 +45,12 @@ const FTS_SOFT_MSM_MISS_PENALTY = 0.45;
 const FTS_SOFT_MSM_LEN_BASE = 0.4;
 const FTS_SOFT_MSM_LEN_WEIGHT = 0.6;
 const CJK_COV_BOOST_ALPHA = 0.55;
+// Upper bound on extra BM25 re-score queries issued for candidates that failed
+// an exact quoted-phrase check. Without it one search could fan out into up to
+// FTS_SOFT_MSM_POOL_LIMIT extra SQL queries (one per distinct matched-term
+// subset). Candidates whose subset falls beyond the cap are dropped, the same
+// treatment as candidates that do not re-match their verified terms.
+const MAX_EXACT_PHRASE_RESCORE_QUERIES = 8;
 
 const FTS5_SEPARATOR_RUN = /[^\p{L}\p{N}'_]+/u;
 // Only run expensive NFD + combining-mark stripping when accented Latin / combining marks are present
@@ -694,7 +700,7 @@ const CjkCovBoostStrategy: FtsScoringStrategy = {
       }
       if (failedExactPhrase && matchedIndices.length > 0) {
         const subsetKey = matchedIndices.join(",");
-        if (!subsetQueriesNeeded.has(subsetKey)) {
+        if (!subsetQueriesNeeded.has(subsetKey) && subsetQueriesNeeded.size < MAX_EXACT_PHRASE_RESCORE_QUERIES) {
           subsetQueriesNeeded.set(subsetKey, matchedIndices);
         }
       }
@@ -738,7 +744,8 @@ const CjkCovBoostStrategy: FtsScoringStrategy = {
         const subsetKey = item.matchedIndices.join(",");
         const cleanScore = cleanBm25BySubset.get(subsetKey)?.get(item.filepath);
         if (cleanScore === undefined) {
-          // Document did not actually match any verified term in FTS5.
+          // Document did not actually match any verified term in FTS5, or its
+          // subset was past MAX_EXACT_PHRASE_RESCORE_QUERIES.
           continue;
         }
         baseBm25 = cleanScore;

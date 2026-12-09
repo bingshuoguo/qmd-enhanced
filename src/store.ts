@@ -60,6 +60,7 @@ import {
   extractQueryTerms,
   normalizeFullwidthAlnum,
   tokenizeForIndex,
+  type TokenizeDictInput,
 } from "./cjk.js";
 import {
   documentsFtsExists,
@@ -6444,7 +6445,7 @@ export function extractIntentTerms(intent: string): string[] {
     .filter(t => t.length > 1 && !INTENT_STOP_WORDS.has(t));
 }
 
-export function extractSnippet(body: string, query: string, maxLen = 500, chunkPos?: number, chunkLen?: number, intent?: string): SnippetResult {
+export function extractSnippet(body: string, query: string, maxLen = 500, chunkPos?: number, chunkLen?: number, intent?: string, dictInput?: TokenizeDictInput): SnippetResult {
   const totalLines = body.split('\n').length;
   let searchBody = body;
   let lineOffset = 0;
@@ -6462,7 +6463,7 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
   }
 
   const lines = searchBody.split('\n');
-  const queryTerms = extractQueryTerms(query);
+  const queryTerms = extractQueryTerms(query, dictInput);
   const intentTerms = intent ? extractIntentTerms(intent) : [];
   let bestLine = 0, bestScore = -1;
 
@@ -6489,7 +6490,7 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
       // chunkPos=0 may be the chunk selector's initialization default for queries
       // where lexical chunk scoring found no winner (e.g. tokens filtered to empty
       // by the length>2 guard). Retry with full body so the real match isn't missed.
-      return extractSnippet(body, query, maxLen, undefined, undefined, intent);
+      return extractSnippet(body, query, maxLen, undefined, undefined, intent, dictInput);
     }
     // For chunkPos > 0 the reranker actively picked this chunk. Tokens failing to
     // match literally is most likely a tokenizer limitation (quoted phrases, FTS5
@@ -6509,7 +6510,7 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
   // If we focused on a chunk window and it produced an empty/whitespace-only snippet,
   // fall back to a full-document snippet so we always show something useful.
   if (chunkPos && chunkPos > 0 && snippetText.trim().length === 0) {
-    return extractSnippet(body, query, maxLen, undefined, undefined, intent);
+    return extractSnippet(body, query, maxLen, undefined, undefined, intent, dictInput);
   }
 
   if (snippetText.length > maxLen) snippetText = snippetText.substring(0, maxLen - 3) + "...";

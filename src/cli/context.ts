@@ -3,7 +3,7 @@
 import type { Database } from "../db.js";
 import { mcpDaemonStateFiles } from "./mcp-pid.js";
 import { resolve as pathResolve } from "path";
-import { homedir, resolve, createStore, getDefaultDbPath, syncConfigToDb, invalidateConfigHash, rebuildFTSForCjkNormalization } from "../store.js";
+import { homedir, resolve, createStore, getDefaultDbPath, syncConfigToDb, invalidateConfigHash } from "../store.js";
 import { RemoteEmbedder, isRemoteEmbedModel } from "../remote-embed.js";
 import { JevReranker, isJevModel } from "../jev.js";
 import { setDefaultLlamaCpp, LlamaCpp, resolveModels } from "../llm.js";
@@ -51,7 +51,6 @@ export function getStore(): ReturnType<typeof createStore> {
     store = createStore(storeDbPathOverride, { deferFtsRebuild: true });
     withConfigLocked((fresh) => {
       syncConfigToDb(store!.db, sanitizeConfigForTrust(fresh));
-      rebuildFTSForCjkNormalization(store!.db);
     });
     setDefaultLlamaCpp(llm);
     store.llm = llm;

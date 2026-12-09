@@ -20,7 +20,6 @@ import {
   createStore,
   syncConfigToDb,
   invalidateConfigHash,
-  rebuildFTSForCjkNormalization,
 } from "../../store.js";
 import {
   countDocumentsPendingMetadata,
@@ -124,7 +123,6 @@ export function initLocalIndex(rawLang?: string): void {
   try {
     withConfigLocked((config) => {
       syncConfigToDb(localStore.db, sanitizeConfigForTrust(config));
-      rebuildFTSForCjkNormalization(localStore.db);
     });
   } finally {
     localStore.close();

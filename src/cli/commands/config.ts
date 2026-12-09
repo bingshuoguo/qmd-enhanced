@@ -127,8 +127,12 @@ export function configShow(): void {
   const models = resolveModels(config.models, config.lang);
   const envZhDict = process.env.QMD_ZH_DICT_PATH?.trim() || undefined;
   const effectiveZhDict = resolveZhDictPath(envZhDict ?? safeConfig.zh_dict ?? "");
-  const db = getDb();
-  const fts = inspectDocumentsFtsSchema(db, envZhDict ?? safeConfig.zh_dict ?? "");
+  let fts: ReturnType<typeof inspectDocumentsFtsSchema>;
+  try {
+    fts = inspectDocumentsFtsSchema(getDb(), envZhDict ?? safeConfig.zh_dict ?? "");
+  } finally {
+    closeDb();
+  }
   const fingerprint = isRemoteEmbedModel(models.embed)
     ? new RemoteEmbedder(models.embed, config.models?.embedOptions).modelName.slice(0, 24) + "..."
     : getEmbeddingFingerprint(models.embed);
@@ -146,7 +150,6 @@ export function configShow(): void {
   console.log(`  zh_dict:      ${zhDictDisplay}`);
   console.log(`  FTS5 schema:  ${fts.columns.join(", ")} (contentless_delete=${fts.contentlessDelete ? "on" : "off"})`);
   console.log(`  FTS sig:      ${fts.signature ?? "(pending rebuild)"}`);
-  closeDb();
 }
 
 export function configSetLang(rawLang: string): void {

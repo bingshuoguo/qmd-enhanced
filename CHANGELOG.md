@@ -9,6 +9,15 @@ complete `2.9.0` notes.
 
 ### Added
 
+- Chinese Markdown retrieval. FTS5 indexes jieba-segmented `filepath`,
+  `title`, `headings` and `body` columns and scores Han queries with a
+  coverage-boosted BM25 strategy; Markdown is chunked in token space along
+  headings and fences; hybrid search skips English query expansion for CJK
+  queries and fuses vector and BM25 scores. New `qmde config show|set|unset`
+  manages the language preset (`en|zh|multi`), embedding model aliases
+  (`gemma-300m`, `qwen3-0.6b`) and a custom `zh_dict` jieba dictionary;
+  `qmde init --lang` sets the preset for a project-local index. A
+  project-local `zh_dict` needs `qmde trust` before it is read.
 - Per-collection document processors turn source files into Markdown index
   documents through SDK callbacks or trusted argv commands. See
   `docs/PROCESSORS.md` for trust, versioning and crash boundaries.

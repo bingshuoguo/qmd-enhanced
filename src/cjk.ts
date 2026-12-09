@@ -234,12 +234,11 @@ export function readBoundedRegularDictFile(dictPath: string): DictReadResult {
 }
 
 export function resolveZhDictPath(explicitPath?: string): string | undefined {
-  // Explicit per-store path takes precedence when passed; otherwise fall back
-  // to QMD_ZH_DICT_PATH environment variable (process-level override).
-  const candidate = explicitPath !== undefined
-    ? explicitPath.trim()
-    : (process.env.QMD_ZH_DICT_PATH?.trim() ?? "");
-  return candidate || undefined;
+  // Same precedence as resolveDbZhDictPath(): the QMD_ZH_DICT_PATH process-level
+  // override wins, then the explicit per-store path.
+  const envPath = process.env.QMD_ZH_DICT_PATH?.trim();
+  if (envPath) return envPath;
+  return explicitPath?.trim() || undefined;
 }
 
 export function parseUserDictEntries(raw: string): ParsedDictEntry[] {
