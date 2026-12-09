@@ -1,7 +1,8 @@
 // Trust gate for a project-local .qmd config, and the `qmd trust` command.
 
 import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../store.js";
-import { loadConfig, getConfigPath } from "../collections.js";
+import { normalizeEmbedModelAlias, defaultEmbedModelForLang } from "../llm.js";
+import { loadConfig, getConfigPath, type CollectionConfig } from "../collections.js";
 import {
   decideLocalConfigGate,
   gatedItems,
@@ -28,12 +29,9 @@ function builtinModels(): BuiltinModels {
 }
 
 /**
- * Gated surface of the active YAML: hooks, collection paths, models.
- * Read from the YAML rather than the synced SQLite copy so `qmd trust`
- * and `qmd update` always digest the same set.
+ * Extract the trust-gated surface from an already-loaded config snapshot.
  */
-export function collectSensitiveSnapshot(): SensitiveSnapshot {
-  const config = loadConfig();
+export function collectSensitiveSnapshotFromConfig(config: CollectionConfig): SensitiveSnapshot {
   return {
     processors: Object.entries(config.collections ?? {})
       .filter(([, col]) => col.processor !== undefined)
@@ -46,13 +44,25 @@ export function collectSensitiveSnapshot(): SensitiveSnapshot {
       path: col.path,
     })),
     models: {
-      embed: config.models?.embed,
+      embed: config.models?.embed
+        ? normalizeEmbedModelAlias(config.models.embed)
+        : (config.lang ? defaultEmbedModelForLang(config.lang) : undefined),
       embedOptions: config.models?.embedOptions,
       rerank: config.models?.rerank,
       rerankOptions: config.models?.rerankOptions,
       generate: config.models?.generate,
     },
+    ...(config.zh_dict?.trim() ? { zhDict: config.zh_dict.trim() } : {}),
   };
+}
+
+/**
+ * Gated surface of the active YAML: hooks, collection paths, models, zh_dict.
+ * Read from the YAML rather than the synced SQLite copy so `qmd trust`
+ * and `qmd update` always digest the same set.
+ */
+export function collectSensitiveSnapshot(): SensitiveSnapshot {
+  return collectSensitiveSnapshotFromConfig(loadConfig());
 }
 
 function localConfigDigest(configPath: string, snapshot: SensitiveSnapshot): string {
@@ -61,6 +71,20 @@ function localConfigDigest(configPath: string, snapshot: SensitiveSnapshot): str
 
 function localConfigGated(configPath: string, snapshot: SensitiveSnapshot): GatedItems {
   return gatedItems(configPath, snapshot, builtinModels());
+}
+
+/**
+ * True when the given config snapshot is approved under the active config path.
+ * Always validate the exact locked snapshot passed to `syncConfigToDb`.
+ */
+export function isConfigTrusted(config: CollectionConfig): boolean {
+  const configPath = getConfigPath();
+  if (!isLocalConfigPath(configPath)) return true;
+  if (isLocalConfigTrustOptedIn()) return true;
+  const snapshot = collectSensitiveSnapshotFromConfig(config);
+  const gated = localConfigGated(configPath, snapshot);
+  if (!hasGatedItems(gated)) return true;
+  return isTrusted(configPath, localConfigDigest(configPath, snapshot));
 }
 
 /** True when this process may use the local config's gated fields. */
@@ -72,6 +96,18 @@ export function localConfigIsFullyTrusted(): boolean {
   const gated = localConfigGated(configPath, snapshot);
   if (!hasGatedItems(gated)) return true;
   return isTrusted(configPath, localConfigDigest(configPath, snapshot));
+}
+
+/**
+ * Strip trust-gated fields (`zh_dict`) from a project-local config when the
+ * config has not been approved, so SQLite sync and status commands never read
+ * an untrusted file path from a cloned repository.
+ */
+export function sanitizeConfigForTrust(config: CollectionConfig, trusted?: boolean): CollectionConfig {
+  const effectiveTrusted = trusted ?? isConfigTrusted(config);
+  if (effectiveTrusted || !config.zh_dict) return config;
+  const { zh_dict: _omitted, ...rest } = config;
+  return rest;
 }
 
 /** Record the active config's current gated set as approved. */
@@ -118,6 +154,9 @@ function printGatedItems(gated: GatedItems): void {
     for (const item of gated.models) {
       console.log(`  ${c.bold}${item.slot}${c.reset}: ${item.uri}`);
     }
+  }
+  if (gated.zhDict !== undefined) {
+    console.log(`${c.yellow}Custom Chinese dictionary (zh_dict):${c.reset} ${gated.zhDict}`);
   }
 }
 

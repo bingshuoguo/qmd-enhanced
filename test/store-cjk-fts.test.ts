@@ -51,7 +51,7 @@ import type { CollectionConfig } from "../src/collections.js";
 // Fixtures / helpers
 // =============================================================================
 
-const FTS_CJK_NORMALIZED_VERSION = "1";
+const FTS_CJK_NORMALIZED_VERSION = "2";
 
 let testDir: string;
 
@@ -155,19 +155,14 @@ function activeDocCount(db: Database): number {
 describe("rebuildFTSForCjkNormalization — bounded source scan", () => {
   test("body scan is bounded (keyset LIMIT pagination), never one unbounded .all()", () => {
     const __filename = fileURLToPath(import.meta.url);
-    const storeSrc = readFileSync(
-      join(dirname(__filename), "..", "src", "store.ts"),
+    const ftsIndexSrc = readFileSync(
+      join(dirname(__filename), "..", "src", "fts-index.ts"),
       "utf8"
     );
 
-    // Isolate the migration function body so the assertion can't be satisfied
-    // by an unrelated .all()/.iterate() elsewhere in the 4000-line file.
-    const startIdx = storeSrc.indexOf("function rebuildFTSForCjkNormalization(");
+    const startIdx = ftsIndexSrc.indexOf("export function rebuildFTSForTokenizerSignature(");
     expect(startIdx).toBeGreaterThan(-1);
-    // initializeDatabase() is the next top-level function after the migration.
-    const endIdx = storeSrc.indexOf("function initializeDatabase(", startIdx);
-    expect(endIdx).toBeGreaterThan(startIdx);
-    const fnBodyRaw = storeSrc.slice(startIdx, endIdx);
+    const fnBodyRaw = ftsIndexSrc.slice(startIdx);
 
     // Strip line + block comments so the assertions match real executed code,
     // not narrative comments that mention old/alternate behavior.
@@ -177,30 +172,19 @@ describe("rebuildFTSForCjkNormalization — bounded source scan", () => {
       .map(line => line.replace(/\/\/.*$/, ""))
       .join("\n");
 
-    // The guarded invariant is "bounded memory", not a specific better-sqlite3
-    // API. Any .all() used for the source-body scan must be paired with a
-    // LIMIT and a keyset cursor (id > ?), so each call only ever materializes
-    // one bounded batch — never every active document's body at once (the
-    // original OOM bug) — and each SELECT fully finalizes before the insert
-    // transaction begins (the "database is busy" regression this replaced a
-    // streaming .iterate() cursor to fix, since holding a cursor open on the
-    // same connection while starting a transaction raises "busy").
     expect(fnBody).toMatch(/LIMIT\s*\?/);
     expect(fnBody).toMatch(/d\.id\s*>\s*\?/);
     expect(fnBody).toMatch(/ORDER BY d\.id/);
-    // Sanity: it builds into a shadow table and atomically swaps it in via
-    // INSERT INTO … SELECT (not ALTER TABLE … RENAME, which triggers SQLite
-    // 3.25+ re-validation of dependent trigger bodies).
+    // Builds into a per-process shadow table and atomically swaps it in via
+    // trigger drop + DROP TABLE + ALTER TABLE RENAME + trigger reinstall
+    // (compatible with content='', contentless_delete=1).
     expect(fnBody).toContain("documents_fts_rebuild");
-    expect(fnBody).toContain("INSERT INTO documents_fts");
-    // DELETE FROM documents_fts on leftover content-external FTS compiles as
-    // SELECT T.name FROM documents (#792). Repair must run inside this
-    // function *before* that DELETE (and before the version-stamp early
-    // return), not only in initializeDatabase.
+    expect(fnBody).toContain("RENAME TO documents_fts");
+    // Repair legacy content-external FTS schema before checking the signature (#792).
     const ensureIdx = fnBody.indexOf("ensureDocumentsFtsSchema");
-    const deleteIdx = fnBody.indexOf("DELETE FROM documents_fts");
+    const renameIdx = fnBody.indexOf("RENAME TO documents_fts");
     expect(ensureIdx).toBeGreaterThan(-1);
-    expect(deleteIdx).toBeGreaterThan(ensureIdx);
+    expect(renameIdx).toBeGreaterThan(ensureIdx);
   });
 });
 
@@ -572,7 +556,8 @@ describe("rebuildFTSForCjkNormalization — legacy external-content FTS schema (
       const sql = (sqlRow?.sql ?? "").toLowerCase();
       expect(sql).toContain("filepath");
       expect(sql).toContain("title");
-      expect(sql).not.toMatch(/content\s*=/);
+      expect(sql).toContain("headings");
+      expect(sql).not.toMatch(/content\s*=\s*['"]documents['"]/);
     } finally {
       store.close();
     }
@@ -644,7 +629,8 @@ describe("rebuildFTSForCjkNormalization — legacy external-content FTS schema (
       const sql = (sqlRow?.sql ?? "").toLowerCase();
       expect(sql).toContain("filepath");
       expect(sql).toContain("title");
-      expect(sql).not.toMatch(/content\s*=/);
+      expect(sql).toContain("headings");
+      expect(sql).not.toMatch(/content\s*=\s*['"]documents['"]/);
 
       const ver = store.db.prepare(
         `SELECT value FROM store_config WHERE key = 'fts_cjk_normalized_version'`
@@ -717,7 +703,8 @@ describe("rebuildFTSForCjkNormalization — legacy external-content FTS schema (
       ).get() as { sql?: string } | undefined;
       const sql = (sqlRow?.sql ?? "").toLowerCase();
       expect(sql).toContain("filepath");
-      expect(sql).not.toMatch(/content\s*=/);
+      expect(sql).toContain("headings");
+      expect(sql).not.toMatch(/content\s*=\s*['"]documents['"]/);
 
       const cols = store.db.prepare(`PRAGMA table_info(documents_fts)`).all() as { name: string }[];
       const names = cols.map(c => c.name);

@@ -31,7 +31,10 @@ Examples
   # Search within a collection
   qmde search "query" -c snap
 
-Models
-  Embedding:   https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF
+Models & Indexing
+  Language:    en (default)
+  Embedding:   https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF (gemma-300m)
+  Chunker:     v2 (header v2)
   Reranking:   https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF
   Generation:  https://huggingface.co/BiteCloud/qmd-query-expansion-vh-1.7B-gguf
+  FTS5:        v2:jieba-wasm@2.4:cols=4:cl=1:dict=1febf1be (contentless_delete=on)

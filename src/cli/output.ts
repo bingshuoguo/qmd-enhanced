@@ -286,12 +286,28 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
           .join(" | ");
 
         console.log(`${c.dim}Explain: fts=[${ftsScores}] vec=[${vecScores}]${c.reset}`);
-        console.log(`${c.dim}  RRF: total=${formatExplainNumber(explain.rrf.totalScore)} base=${formatExplainNumber(explain.rrf.baseScore)} bonus=${formatExplainNumber(explain.rrf.topRankBonus)} rank=${explain.rrf.rank}${c.reset}`);
-        console.log(explain.rerankRank > 0
-          ? `${c.dim}  Fusion: rrf#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
-          : `${c.dim}  No rerank: score = 1/rrf#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)}${c.reset}`);
-        if (contribSummary.length > 0) {
-          console.log(`${c.dim}  Top RRF contributions: ${contribSummary}${c.reset}`);
+        if (explain.fusionMode === "convex" && explain.convex) {
+          const wVec = 1 - explain.convex.wFts;
+          console.log(
+            `${c.dim}  Convex: total=${formatExplainNumber(explain.convex.totalScore)} ` +
+            `(${formatExplainNumber(wVec)}*vecNorm[${formatExplainNumber(explain.convex.vecNorm)}] + ` +
+            `${formatExplainNumber(explain.convex.wFts)}*ftsNorm[${formatExplainNumber(explain.convex.ftsNorm)}]) ` +
+            `rank=${explain.rrf.rank}${c.reset}`
+          );
+          console.log(explain.rerankRank > 0
+            ? `${c.dim}  Fusion: convex#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
+            : `${c.dim}  No rerank: score = 1/convex#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)} (convex=${formatExplainNumber(explain.convex.totalScore)})${c.reset}`);
+          if (contribSummary.length > 0) {
+            console.log(`${c.dim}  Top Convex contributions: ${contribSummary}${c.reset}`);
+          }
+        } else {
+          console.log(`${c.dim}  RRF: total=${formatExplainNumber(explain.rrf.totalScore)} base=${formatExplainNumber(explain.rrf.baseScore)} bonus=${formatExplainNumber(explain.rrf.topRankBonus)} rank=${explain.rrf.rank}${c.reset}`);
+          console.log(explain.rerankRank > 0
+            ? `${c.dim}  Fusion: rrf#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
+            : `${c.dim}  No rerank: score = 1/rrf#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)}${c.reset}`);
+          if (contribSummary.length > 0) {
+            console.log(`${c.dim}  Top RRF contributions: ${contribSummary}${c.reset}`);
+          }
         }
       }
       console.log();

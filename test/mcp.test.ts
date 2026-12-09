@@ -181,7 +181,7 @@ function seedTestData(db: Database): void {
       VALUES (?, ?, ?)
     `).run(doc.hash, doc.body, now);
 
-    // Then insert document metadata
+    // Then insert document metadata (initTestDatabase uses the legacy external-content FTS + trigger)
     db.prepare(`
       INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active)
       VALUES ('docs', ?, ?, ?, ?, ?, 1)
@@ -225,6 +225,7 @@ import {
   DEFAULT_RERANK_MODEL,
   DEFAULT_MULTI_GET_MAX_BYTES,
   createStore,
+  insertDocument,
 } from "../src/store.js";
 import type { RankedResult } from "../src/store.js";
 // Note: searchResultsToMcpCsv no longer used in MCP - using structuredContent instead
@@ -759,7 +760,7 @@ describe("MCP Server", () => {
         VALUES (?, ?, ?)
       `).run(hash, body, now);
 
-      // Then insert document metadata
+      // Then insert document metadata (testDb uses initTestDatabase legacy FTS + trigger)
       testDb.prepare(`
         INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active)
         VALUES ('docs', ?, ?, ?, ?, ?, 1)
@@ -973,8 +974,7 @@ describe.skipIf(!!process.env.CI)("MCP HTTP Transport", () => {
       const now = new Date().toISOString();
       db.prepare(`INSERT OR IGNORE INTO content (hash, doc, created_at) VALUES (?, ?, ?)`)
         .run(fixtureHash, absLineFixtureBody, now);
-      db.prepare(`INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active) VALUES ('docs', ?, ?, ?, ?, ?, 1)`)
-        .run("absolute-line-fixture.md", "Absolute Line Fixture", fixtureHash, now, now);
+      insertDocument(db, "docs", "absolute-line-fixture.md", "Absolute Line Fixture", fixtureHash, now, now);
     }
 
     // Sync config into SQLite
@@ -1172,8 +1172,7 @@ describe.skipIf(!!process.env.CI)("MCP HTTP Transport", () => {
     const now = new Date().toISOString();
     db.prepare(`INSERT OR IGNORE INTO content (hash, doc, created_at) VALUES (?, ?, ?)`)
       .run("hash-instr-cache", "# Cache probe\nbody", now);
-    db.prepare(`INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active) VALUES ('docs', ?, ?, ?, ?, ?, 1)`)
-      .run("instructions-cache-probe.md", "Cache Probe", "hash-instr-cache", now, now);
+    insertDocument(db, "docs", "instructions-cache-probe.md", "Cache Probe", "hash-instr-cache", now, now);
     db.close();
 
     const second = await legacyInitialize(11);
@@ -1468,8 +1467,7 @@ describe("MCP HTTP Transport — 2026-07-28 protocol", () => {
     const now = new Date().toISOString();
     db.prepare(`INSERT INTO content (hash, doc, created_at) VALUES (?, ?, ?)`)
       .run(`hash-${slug}`, `# ${slug}\nbody`, now);
-    db.prepare(`INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active) VALUES ('docs', ?, ?, ?, ?, ?, 1)`)
-      .run(`${slug}.md`, slug, `hash-${slug}`, now, now);
+    insertDocument(db, "docs", `${slug}.md`, slug, `hash-${slug}`, now, now);
     db.close();
   }
 

@@ -23,6 +23,9 @@ import {
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
   DEFAULT_QUERY_MODEL,
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+  inspectDocumentsFtsSchema,
   maybeAdoptLegacyEmbeddingFingerprint,
 } from "../../store.js";
 import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../metadata-store.js";
@@ -35,7 +38,10 @@ import {
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   isDarwinMetalMitigationActive,
+  getEmbedModelDisplayAlias,
 } from "../../llm.js";
+import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
+import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import {
   getCollection as getCollectionFromYaml,
   listAllContexts,
@@ -240,23 +246,40 @@ export async function showStatus(): Promise<void> {
     console.log(`\n${c.dim}No collections. Run 'qmde collection add .' to index markdown files.${c.reset}`);
   }
 
-  // Models
+  // Models & Indexing pipeline
+  let activeConfig: CollectionConfig | undefined;
+  try {
+    activeConfig = loadConfig();
+  } catch {
+    activeConfig = undefined;
+  }
+  const activeModels = resolveModelsForCli();
   {
     // hf:org/repo/file.gguf → https://huggingface.co/org/repo
     const hfLink = (uri: string) => {
       const match = uri.match(/^hf:([^/]+\/[^/]+)\//);
       return match ? `https://huggingface.co/${match[1]}` : uri;
     };
-    const activeModels = resolveModelsForCli();
-    console.log(`\n${c.bold}Models${c.reset}`);
-    console.log(`  Embedding:   ${isRemoteEmbedModel(activeModels.embed) ? "configured remote (not probed; no local download)" : hfLink(activeModels.embed)}`);
+    const embedAlias = getEmbedModelDisplayAlias(activeModels.embed);
+    const trusted = localConfigIsFullyTrusted();
+    const safeZhDict = activeConfig ? sanitizeConfigForTrust(activeConfig, trusted).zh_dict : undefined;
+    const ftsInfo = inspectDocumentsFtsSchema(db, process.env.QMD_ZH_DICT_PATH?.trim() || safeZhDict || "");
+    console.log(`\n${c.bold}Models & Indexing${c.reset}`);
+    console.log(`  Language:    ${activeConfig?.lang ?? "en (default)"}`);
+    console.log(`  Embedding:   ${isRemoteEmbedModel(activeModels.embed) ? "configured remote (not probed; no local download)" : `${hfLink(activeModels.embed)}${embedAlias ? ` (${embedAlias})` : ""}`}`);
+    console.log(`  Chunker:     v${CHUNKER_VERSION} (header v${CHUNK_HEADER_VERSION})`);
     console.log(`  Reranking:   ${isJevModel(activeModels.rerank) ? "configured remote TypeSafe (not probed; no local download)" : hfLink(activeModels.rerank)}`);
     console.log(`  Generation:  ${hfLink(activeModels.generate)}`);
+    console.log(`  FTS5:        ${ftsInfo.signature ?? "uninitialized"} (contentless_delete=${ftsInfo.contentlessDelete ? "on" : "off"})`);
   }
 
 
   // Tips section
   const tips: string[] = [];
+
+  if (shouldSuggestChinesePreset(db, activeConfig, activeModels.embed)) {
+    tips.push(formatChinesePresetHint());
+  }
 
   // Check for collections without context
   const collectionsWithoutContext = collections.filter(col => {

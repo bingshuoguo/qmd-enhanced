@@ -25,7 +25,8 @@ Collections & context:
   qmde ls [collection[/path]]                   - Inspect indexed files
 
 Maintenance:
-  qmde init                      - Create a project-local .qmd index
+  qmde init [--lang en|zh|multi] - Create a project-local .qmd index
+  qmde config show|set|unset     - Manage language preset, embedding model alias, and zh-dict
   qmde status                    - View index + collection health
   qmde update [--pull]           - Re-index collections (optionally git pull first)
   qmde trust [list|revoke]       - Approve a checked-in .qmd config's hooks/paths/models

@@ -20,6 +20,7 @@ import {
   createStore,
   syncConfigToDb,
   invalidateConfigHash,
+  rebuildFTSForCjkNormalization,
 } from "../../store.js";
 import {
   countDocumentsPendingMetadata,
@@ -31,7 +32,12 @@ import {
   type ListMetadataResult,
 } from "../../metadata-store.js";
 import { formatMetadataKeySummaries, formatMetadataOverview } from "../../metadata-format.js";
-import { resolveModels } from "../../llm.js";
+import {
+  resolveModels,
+  parseLanguagePreset,
+  defaultEmbedModelForLang,
+  type LanguagePreset,
+} from "../../llm.js";
 import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,
@@ -47,7 +53,7 @@ import {
   setConfigSource,
 } from "../../collections.js";
 import { c, formatTimeAgo } from "../term.js";
-import { collectSensitiveSnapshot, localConfigIsFullyTrusted, trustCurrentConfig } from "../config-trust.js";
+import { collectSensitiveSnapshot, localConfigIsFullyTrusted, sanitizeConfigForTrust, trustCurrentConfig } from "../config-trust.js";
 import {
   store,
   getStore,
@@ -74,12 +80,13 @@ function sameDirectory(a: string, b: string): boolean {
   }
 }
 
-export function initLocalIndex(): void {
+export function initLocalIndex(rawLang?: string): void {
   const cwd = getPwd();
   if (sameDirectory(cwd, homedir())) {
     throw new Error("Refusing to initialize a local index in $HOME. The global index is automatically created; run `qmde collection add <path>` for the global index, or run `qmde init` inside a project folder.");
   }
 
+  const lang: LanguagePreset | undefined = rawLang !== undefined ? parseLanguagePreset(rawLang) : undefined;
   const qmdDir = pathJoin(cwd, ".qmd");
   const ymlPath = pathJoin(qmdDir, "index.yml");
   const yamlPath = pathJoin(qmdDir, "index.yaml");
@@ -94,20 +101,36 @@ export function initLocalIndex(): void {
   if (!existsSync(configPath)) {
     updateConfig((config) => {
       config.collections ??= {};
-      config.models ??= resolveModels();
+      if (lang) config.lang = lang;
+      config.models ??= resolveModels(undefined, lang, { ignoreEnv: true });
+    });
+  } else if (lang) {
+    const targetEmbed = defaultEmbedModelForLang(lang);
+    updateConfig((config) => {
+      config.collections ??= {};
+      config.lang = lang;
+      config.models = {
+        ...config.models,
+        ...resolveModels({ ...config.models, embed: targetEmbed }, lang, { ignoreEnv: true }),
+        embed: targetEmbed,
+      };
+      delete config.models.embedOptions;
     });
   } else {
     ensureModelsConfiguredForCli();
   }
 
-  const localStore = createStore(dbPath);
+  const localStore = createStore(dbPath, { deferFtsRebuild: true });
   try {
-    withConfigLocked((config) => syncConfigToDb(localStore.db, config));
+    withConfigLocked((config) => {
+      syncConfigToDb(localStore.db, sanitizeConfigForTrust(config));
+      rebuildFTSForCjkNormalization(localStore.db);
+    });
   } finally {
     localStore.close();
   }
 
-  console.log("ready to go with new local index");
+  console.log(lang ? `ready to go with new local index (lang: ${lang})` : "ready to go with new local index");
 }
 
 /**
@@ -403,8 +426,9 @@ export async function collectionAdd(pwd: string, globPattern: string, name?: str
     process.exit(1);
   }
 
-  // Typing a path does not approve unrelated processor commands in this config.
-  const mayRefreshTrust = !collectSensitiveSnapshot().processors?.length || localConfigIsFullyTrusted();
+  // Typing a path does not approve unrelated processor commands or zh_dict in this config.
+  const snap = collectSensitiveSnapshot();
+  const mayRefreshTrust = (!snap.processors?.length && !snap.zhDict) || localConfigIsFullyTrusted();
   // Add to YAML config + sync to SQLite
   const { addCollection } = await import("../../collections.js");
   addCollection(collName, pwd, globPattern);
@@ -424,7 +448,7 @@ function hasIndexedCollectionForRecovery(name: string): boolean {
   if (store) return hasCollectionIndexState(store.db, name);
   const dbPath = getDbPath();
   if (!dbPath.startsWith("file:") && !existsSync(dbPath)) return false;
-  const probe = createStore(dbPath);
+  const probe = createStore(dbPath, { deferFtsRebuild: true });
   try {
     return hasCollectionIndexState(probe.db, name);
   } finally {

@@ -171,21 +171,18 @@ describe.skipIf(!!process.env.CI)("MCP HTTP server rejects cross-origin requests
     workDir = mkdtempSync(join(tmpdir(), "qmd-origin-"));
     const dbPath = join(workDir, "index.sqlite");
 
-    const { createStore } = await import("../src/store.js");
+    const { createStore, insertDocument, syncConfigToDb } = await import("../src/store.js");
     createStore(dbPath).close();
 
     const db = openDatabase(dbPath);
     const now = new Date().toISOString();
     db.prepare(`INSERT OR IGNORE INTO content (hash, doc, created_at) VALUES (?, ?, ?)`)
       .run("hash-secret", "# Secrets\n\nThe recovery password is hunter2.\n", now);
-    db.prepare(
-      `INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active) VALUES ('docs', ?, ?, ?, ?, ?, 1)`,
-    ).run("secrets.md", "Secrets", "hash-secret", now, now);
+    insertDocument(db, "docs", "secrets.md", "Secrets", "hash-secret", now, now);
 
     const config: CollectionConfig = {
       collections: { docs: { path: workDir, pattern: "**/*.md" } },
     };
-    const { syncConfigToDb } = await import("../src/store.js");
     syncConfigToDb(db, config);
     db.close();
 

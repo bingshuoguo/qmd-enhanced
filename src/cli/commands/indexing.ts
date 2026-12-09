@@ -39,12 +39,13 @@ import {
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../metadata-store.js";
 import { isRemoteEmbedModel } from "../../remote-embed.js";
-import { getCollection as getCollectionFromYaml, getConfigPath } from "../../collections.js";
+import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../collections.js";
 import { isCollectionPathInsideProject, isLocalConfigPath } from "../../trust.js";
 import { c, cursor, isTTY, progress, formatETA, formatBytes, renderProgressBar } from "../term.js";
 import { resolveLocalConfigTrust } from "../config-trust.js";
 import { getStore, getDb, closeDb, resolveEmbedModelForCli } from "../context.js";
 import { formatCount, shortModelName } from "./doctor.js";
+import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).
@@ -535,6 +536,16 @@ export async function vectorIndex(
           console.log(`  ${c.dim}...and ${formatCount((result.failures?.length ?? 0) - 8)} more${c.reset}`);
         }
       }
+    }
+
+    let embedConfig;
+    try {
+      embedConfig = loadConfig();
+    } catch {
+      embedConfig = undefined;
+    }
+    if (shouldSuggestChinesePreset(storeInstance.db, embedConfig, model)) {
+      console.log(`${c.dim}Tip: ${formatChinesePresetHint()}${c.reset}`);
     }
 
     closeDb();
