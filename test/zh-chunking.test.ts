@@ -13,7 +13,7 @@ import {
   chunkDocumentByTokensStructured,
   estimateCharsPerToken,
   type TokenChunkTokenizer,
-} from "../src/chunker.js";
+} from "../src/indexing/chunker.js";
 import { chunkDocument } from "../src/store.js";
 
 /**

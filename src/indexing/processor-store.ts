@@ -1,14 +1,14 @@
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
-import type { Database } from "./storage/db.js";
-import { syncDocumentMetadata } from "./storage/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION } from "./core/metadata.js";
+import type { Database } from "../storage/db.js";
+import { syncDocumentMetadata } from "../storage/metadata-store.js";
+import { METADATA_EXTRACTION_VERSION } from "../core/metadata.js";
 import {
   scanWriteBatch,
   type ReindexResult,
   type ReindexProgress,
-} from "./store.js";
+} from "../store.js";
 import {
   executeProcessor,
   processorFingerprint,
@@ -16,8 +16,8 @@ import {
   PROCESSOR_INPUT_LIMIT,
   type DocumentProcessor,
   type ProcessorDocument,
-} from "./runtime/processors.js";
-import { hasProcessorMode } from "./storage/processor-state.js";
+} from "../runtime/processors.js";
+import { hasProcessorMode } from "../storage/processor-state.js";
 import {
   insertContent,
   insertDocument,
@@ -25,15 +25,15 @@ import {
   updateDocumentTitle,
   deactivateDocument,
   extractTitle,
-} from "./storage/documents.js";
+} from "../storage/documents.js";
 import {
   cleanupOrphanedContent,
-} from "./storage/maintenance.js";
+} from "../storage/maintenance.js";
 import {
   ProcessorFailure,
-} from "./core/processor-spec.js";
+} from "../core/processor-spec.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { initializeProcessorSchema, hasProcessorMode, removeProcessorState, renameProcessorState } from "./storage/processor-state.js";
+export { initializeProcessorSchema, hasProcessorMode, removeProcessorState, renameProcessorState } from "../storage/processor-state.js";
 
 
 export function requireProcessor(db: Database, collection: string, declared: boolean, processor?: DocumentProcessor): void {

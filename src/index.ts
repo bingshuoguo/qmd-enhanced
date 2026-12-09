@@ -51,7 +51,7 @@ export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDe
 export { createCommandProcessor } from "./runtime/processors.js";
 export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./runtime/processors.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
-import { requireProcessor } from "./processor-store.js";
+import { requireProcessor } from "./indexing/processor-store.js";
 import type {
   DocumentMetadata,
   MetadataScalar,

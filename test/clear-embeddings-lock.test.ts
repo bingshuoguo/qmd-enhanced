@@ -23,7 +23,7 @@ import {
   generateEmbeddings,
   EmbedLockBusyError,
 } from "../src/store.js";
-import { acquireEmbedLock, embedLockPathForDb } from "../src/cli/embed-lock.js";
+import { acquireEmbedLock, embedLockPathForDb } from "../src/indexing/embed-lock.js";
 
 const tempDirs: string[] = [];
 

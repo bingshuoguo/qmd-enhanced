@@ -23,10 +23,10 @@ import {
   parseMarkdownStructure,
   splitMarkdownAtomicUnits,
   type AtomicUnit,
-} from "./core/markdown.js";
-import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "./core/text.js";
+} from "../core/markdown.js";
+import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "../core/text.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
-export { CHUNKER_VERSION, CHUNK_HEADER_VERSION } from "./core/embedding-contract.js";
+export { CHUNKER_VERSION, CHUNK_HEADER_VERSION } from "../core/embedding-contract.js";
 
 // =============================================================================
 // Version Constants (encoded in local getEmbeddingFingerprint)

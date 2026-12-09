@@ -194,7 +194,7 @@ export async function showStatus(): Promise<void> {
 
   // AST chunking status
   try {
-    const { getASTStatus } = await import("../../ast.js");
+    const { getASTStatus } = await import("../../indexing/ast.js");
     const ast = await getASTStatus();
     console.log(`\n${c.bold}AST Chunking${c.reset}`);
     if (ast.available) {

@@ -20,7 +20,7 @@ import {
   embedLockPathForDb,
   type EmbedLockBusyReason,
   type EmbedLockHandle,
-} from "./cli/embed-lock.js";
+} from "./indexing/embed-lock.js";
 import {
   VEC_COLLECTION_IDS_TABLE,
   VEC_ROWS_TABLE,
@@ -57,7 +57,7 @@ import {
   chunkDocumentByTokensStructured,
   estimateCharsPerToken,
   type TokenChunk,
-} from "./chunker.js";
+} from "./indexing/chunker.js";
 import {
   ZH_TWO_WAY_PER_LIST_LIMIT,
   computeHybridRrfWeights,
@@ -84,7 +84,7 @@ import {
 } from "./runtime/llm.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
-import { requireProcessor, reindexProcessedFiles } from "./processor-store.js";
+import { requireProcessor, reindexProcessedFiles } from "./indexing/processor-store.js";
 import { compileMetadataFilter, type MetadataFilter } from "./core/metadata-filter.js";
 import {
   syncDocumentMetadata,
@@ -2095,7 +2095,7 @@ export async function chunkDocumentAsync(
 
   let breakPoints = regexPoints;
   if (chunkStrategy === "auto" && filepath) {
-    const { getASTBreakPoints } = await import("./ast.js");
+    const { getASTBreakPoints } = await import("./indexing/ast.js");
     const astPoints = await getASTBreakPoints(content, filepath);
     if (astPoints.length > 0) {
       breakPoints = mergeBreakPoints(regexPoints, astPoints);

@@ -25,7 +25,7 @@
  * Output is always flushed by natural exit; the helper never calls
  * process.exit(), which could truncate buffered pipe writes.
  */
-import { acquireEmbedLock, tryAcquireEmbedLock } from "../../src/cli/embed-lock.ts";
+import { acquireEmbedLock, tryAcquireEmbedLock } from "../../src/indexing/embed-lock.ts";
 
 /** Returned by nextCommand once the parent closed stdin. */
 const ENDED = "ended";

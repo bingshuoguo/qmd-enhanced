@@ -39,7 +39,7 @@ import {
   EmbedLockBusyError as EmbedLockBusyErrorFromSdk,
   type QMDStore,
 } from "../src/index.js";
-import { acquireEmbedLock, embedLockPathForDb } from "../src/cli/embed-lock.js";
+import { acquireEmbedLock, embedLockPathForDb } from "../src/indexing/embed-lock.js";
 import type { CollectionConfig } from "../src/config/collections.js";
 
 let testDir: string;

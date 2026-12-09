@@ -2,9 +2,9 @@
 
 import fastGlob from "fast-glob";
 import { createCommandProcessor } from "../../runtime/processors.js";
-import { requireProcessor } from "../../processor-store.js";
+import { requireProcessor } from "../../indexing/processor-store.js";
 import { spawn as nodeSpawn } from "child_process";
-import { EMBED_LOCK_BUSY_MESSAGE } from "../embed-lock.js";
+import { EMBED_LOCK_BUSY_MESSAGE } from "../../indexing/embed-lock.js";
 import { readFileSync, statSync } from "fs";
 import {
   DEFAULT_EMBED_MAX_BATCH_BYTES,

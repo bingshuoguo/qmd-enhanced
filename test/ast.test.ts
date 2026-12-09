@@ -6,8 +6,8 @@
  */
 
 import { describe, test, expect } from "vitest";
-import { detectLanguage, getASTBreakPoints, extractSymbols, formatGrammarLoadError } from "../src/ast.js";
-import type { SupportedLanguage } from "../src/ast.js";
+import { detectLanguage, getASTBreakPoints, extractSymbols, formatGrammarLoadError } from "../src/indexing/ast.js";
+import type { SupportedLanguage } from "../src/indexing/ast.js";
 
 // =============================================================================
 // Language Detection
