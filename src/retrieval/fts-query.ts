@@ -279,6 +279,22 @@ export function parseFTS5Query(query: string, dictInput?: TokenizeDictInput): Pa
     }
   };
 
+  /** FTS tokens of a phrase containing Han: jieba words for Han runs, sanitized words otherwise. */
+  const hanPhraseTokens = (phrase: string): string[] => {
+    const tokens: string[] = [];
+    for (const seg of splitHanSegments(phrase)) {
+      if (!seg.isHan) {
+        tokens.push(...sanitizeNonHanPhrase(seg.text).split(/\s+/).filter(Boolean));
+        continue;
+      }
+      for (const word of tokenizeHanQuery(seg.text, dictInput)) {
+        const clean = sanitizeFTS5Term(word);
+        if (clean) tokens.push(clean);
+      }
+    }
+    return tokens;
+  };
+
   const buildCjkQuotedPhrase = (phrase: string, negated: boolean) => {
     if (!containsHan(phrase)) {
       const sanitized = sanitizeNonHanPhrase(phrase);
@@ -289,19 +305,7 @@ export function parseFTS5Query(query: string, dictInput?: TokenizeDictInput): Pa
       return;
     }
 
-    const phraseTokens: string[] = [];
-    for (const seg of splitHanSegments(phrase)) {
-      if (seg.isHan) {
-        for (const word of tokenizeHanQuery(seg.text, dictInput)) {
-          const clean = sanitizeFTS5Term(word);
-          if (clean) phraseTokens.push(clean);
-        }
-      } else {
-        const parts = sanitizeNonHanPhrase(seg.text).split(/\s+/).filter(Boolean);
-        phraseTokens.push(...parts);
-      }
-    }
-
+    const phraseTokens = hanPhraseTokens(phrase);
     if (phraseTokens.length === 0) return;
     const displayLen = Array.from(phrase.replace(/\s+/g, "")).length;
     const exactRegex = compileExactOrderedPhraseRegex(phrase);
@@ -326,6 +330,47 @@ export function parseFTS5Query(query: string, dictInput?: TokenizeDictInput): Pa
     pushTerm(nearExpr, phraseTokens.join(" "), displayLen, false, false, true, true, true, phraseTokens, exactRegex);
   };
 
+  const pushQuotedPhrase = (phrase: string, negated: boolean) => {
+    if (phrase.length === 0) return;
+    if (containsCjk(phrase)) {
+      buildCjkQuotedPhrase(phrase, negated);
+      return;
+    }
+    const sanitized = sanitizeNonHanPhrase(phrase);
+    if (sanitized) {
+      pushTerm(`"${sanitized}"`, sanitized, sanitized.length, negated, false, true, false, false);
+    }
+  };
+
+  /** Unquoted Han-containing term: one token per jieba word; non-Han pieces go through pushNonHanPlain. */
+  const pushHanSegments = (term: string) => {
+    for (const seg of splitHanSegments(term)) {
+      if (!seg.isHan) {
+        for (const piece of seg.text.split(/\s+/).filter(Boolean)) pushNonHanPlain(piece, false);
+        continue;
+      }
+      for (const word of tokenizeHanQuery(seg.text, dictInput)) {
+        const clean = sanitizeFTS5Term(word);
+        if (!clean) continue;
+        const charLen = Array.from(clean).length;
+        pushTerm(`"${clean}"`, clean, charLen, false, isZhStopWord(clean), false, true, true);
+      }
+    }
+  };
+
+  const pushPlainTerm = (term: string, negated: boolean) => {
+    if (!containsHan(term)) {
+      pushNonHanPlain(term, negated);
+      return;
+    }
+    // A negated Han term is excluded as a whole phrase, not word by word.
+    if (negated) {
+      buildCjkQuotedPhrase(term, true);
+      return;
+    }
+    pushHanSegments(term);
+  };
+
   let i = 0;
   const s = query.trim();
 
@@ -342,43 +387,11 @@ export function parseFTS5Query(query: string, dictInput?: TokenizeDictInput): Pa
       while (i < s.length && s[i] !== '"') i++;
       const phrase = s.slice(start, i).trim();
       i++; // skip closing quote
-      if (phrase.length > 0) {
-        if (containsCjk(phrase)) {
-          buildCjkQuotedPhrase(phrase, negated);
-        } else {
-          const sanitized = sanitizeNonHanPhrase(phrase);
-          if (sanitized) {
-            pushTerm(`"${sanitized}"`, sanitized, sanitized.length, negated, false, true, false, false);
-          }
-        }
-      }
+      pushQuotedPhrase(phrase, negated);
     } else {
       const start = i;
       while (i < s.length && !/[\s"]/.test(s[i]!)) i++;
-      const term = s.slice(start, i);
-
-      if (containsHan(term)) {
-        if (negated) {
-          buildCjkQuotedPhrase(term, true);
-        } else {
-          for (const seg of splitHanSegments(term)) {
-            if (seg.isHan) {
-              for (const word of tokenizeHanQuery(seg.text, dictInput)) {
-                const clean = sanitizeFTS5Term(word);
-                if (!clean) continue;
-                const charLen = Array.from(clean).length;
-                pushTerm(`"${clean}"`, clean, charLen, false, isZhStopWord(clean), false, true, true);
-              }
-            } else {
-              for (const piece of seg.text.split(/\s+/).filter(Boolean)) {
-                pushNonHanPlain(piece, false);
-              }
-            }
-          }
-        }
-      } else {
-        pushNonHanPlain(term, negated);
-      }
+      pushPlainTerm(s.slice(start, i), negated);
     }
   }
 

@@ -148,6 +148,120 @@ async function countFormattedTokens(
   return (await tokenizer.tokenize(payload)).length;
 }
 
+type SliceContext = {
+  tokenizer: TokenChunkTokenizer;
+  text: string;
+  basePos: number;
+  maxTokens: number;
+  header: string | undefined;
+  formatPayload?: (text: string, header?: string) => string;
+  signal?: AbortSignal;
+};
+
+/** `text.slice(cursor, end)` without unpaired surrogates, and its formatted token count (0 when empty). */
+async function measureSlice(ctx: SliceContext, cursor: number, end: number): Promise<{ candidate: string; toks: number }> {
+  const candidate = stripUnpairedSurrogates(ctx.text.slice(cursor, end));
+  const toks = candidate.length > 0
+    ? await countFormattedTokens(ctx.tokenizer, candidate, ctx.header, ctx.formatPayload)
+    : 0;
+  return { candidate, toks };
+}
+
+function chunkAt(ctx: SliceContext, text: string, cursor: number, tokens: number): TokenChunk {
+  return {
+    text,
+    pos: ctx.basePos + cursor,
+    tokens,
+    ...(ctx.header ? { header: ctx.header } : {}),
+  };
+}
+
+type ChunkEndBracket =
+  | { done: true; tail?: TokenChunk }
+  | { done: false; lo: number; hi: number; bestEnd: number };
+
+/**
+ * Bounded exponential search to bracket the exact UTF-16 chunk end in
+ * O(chunkChars * log(chunkChars)) instead of re-tokenizing the entire
+ * remaining suffix on every iteration (avoids O(N^2) work on huge lines).
+ * Returns `done` with the final chunk when the whole remainder fits.
+ */
+async function bracketChunkEnd(ctx: SliceContext, cursor: number, minEnd: number, estChars: number): Promise<ChunkEndBracket> {
+  const { text } = ctx;
+  const remainingLen = text.length - cursor;
+  let probeSpan = Math.min(remainingLen, Math.max(minEnd - cursor, estChars));
+  let lo = minEnd;
+  let bestEnd = -1;
+
+  for (;;) {
+    ctx.signal?.throwIfAborted();
+    const rawProbe = Math.min(text.length, cursor + probeSpan);
+    const probeEnd = rawProbe >= text.length
+      ? text.length
+      : snapOffSurrogateBoundary(text, rawProbe, cursor);
+    const { candidate, toks } = await measureSlice(ctx, cursor, probeEnd);
+
+    if (toks > ctx.maxTokens) {
+      let hi = probeEnd - 1;
+      while (hi > cursor && isSurrogateSplit(text, hi)) hi--;
+      return { done: false, lo, hi, bestEnd };
+    }
+    if (probeEnd >= text.length) {
+      if (candidate.length === 0) return { done: true };
+      const bodyToks = ctx.formatPayload ? (await ctx.tokenizer.tokenize(candidate)).length : toks;
+      return { done: true, tail: chunkAt(ctx, candidate, cursor, bodyToks) };
+    }
+    bestEnd = probeEnd;
+    lo = advanceOneCodePoint(text, probeEnd);
+    probeSpan = Math.min(remainingLen, Math.max(probeSpan * 2, (probeEnd - cursor) * 2));
+  }
+}
+
+/** Binary search in [lo, hi] for the largest chunk end that fits; `bestEnd` is the best end found so far (-1 if none). */
+async function refineChunkEnd(ctx: SliceContext, cursor: number, lo: number, hi: number, bestEnd: number): Promise<number> {
+  const { text } = ctx;
+  while (lo <= hi) {
+    ctx.signal?.throwIfAborted();
+    const rawMid = (lo + hi) >>> 1;
+    const mid = snapOffSurrogateBoundary(text, rawMid, cursor);
+    if (mid < lo || mid > hi) break;
+    const { toks } = await measureSlice(ctx, cursor, mid);
+    if (toks <= ctx.maxTokens) {
+      bestEnd = mid;
+      lo = advanceOneCodePoint(text, mid);
+      continue;
+    }
+    hi = mid - 1;
+    while (hi > cursor && isSurrogateSplit(text, hi)) hi--;
+  }
+  return bestEnd;
+}
+
+/** Exact source-offset overlap: binary search in (cursor, bestEnd) for the next chunk's start. */
+async function overlapStart(ctx: SliceContext, cursor: number, minEnd: number, bestEnd: number, overlapTokens: number): Promise<number> {
+  if (overlapTokens <= 0 || bestEnd <= minEnd) return bestEnd;
+  const { text } = ctx;
+  const targetOverlap = Math.min(overlapTokens, Math.floor(ctx.maxTokens / 2));
+  let oLo = advanceOneCodePoint(text, cursor);
+  let oHi = bestEnd;
+  let bestStart = bestEnd;
+  while (oLo <= oHi) {
+    ctx.signal?.throwIfAborted();
+    const rawMid = (oLo + oHi) >>> 1;
+    const mid = snapOffSurrogateBoundary(text, rawMid, cursor);
+    if (mid < oLo || mid > oHi) break;
+    const overlapToks = (await ctx.tokenizer.tokenize(text.slice(mid, bestEnd))).length;
+    if (overlapToks > targetOverlap) {
+      oLo = advanceOneCodePoint(text, mid);
+      continue;
+    }
+    bestStart = mid;
+    oHi = mid - 1;
+    while (oHi > cursor && isSurrogateSplit(text, oHi)) oHi--;
+  }
+  return bestStart > cursor ? bestStart : bestEnd;
+}
+
 /**
  * Split a single oversized string using binary search directly over UTF-16
  * source offsets (snapped to surrogate-pair boundaries). Every emitted chunk
@@ -165,6 +279,7 @@ async function sliceByExactSourceOffsets(
   formatPayload?: (text: string, header?: string) => string,
   signal?: AbortSignal,
 ): Promise<TokenChunk[]> {
+  const ctx: SliceContext = { tokenizer, text, basePos, maxTokens, header, formatPayload, signal };
   const out: TokenChunk[] = [];
   let cursor = 0;
   let lastChunkChars = 0;
@@ -172,79 +287,17 @@ async function sliceByExactSourceOffsets(
   while (cursor < text.length) {
     signal?.throwIfAborted();
     const minEnd = advanceOneCodePoint(text, cursor);
-    const remainingLen = text.length - cursor;
-
-    // Bounded exponential search to bracket the exact UTF-16 chunk end in
-    // O(chunkChars * log(chunkChars)) instead of re-tokenizing the entire
-    // remaining suffix on every iteration (avoids O(N^2) work on huge lines).
     const sample = text.slice(cursor, Math.min(text.length, cursor + 512));
     const estChars = lastChunkChars > 0
       ? Math.ceil(lastChunkChars * 1.25)
       : Math.max(16, Math.ceil(maxTokens * Math.max(1.5, estimateCharsPerToken(sample) * 1.35)));
-    let probeSpan = Math.min(remainingLen, Math.max(minEnd - cursor, estChars));
 
-    let lo = minEnd;
-    let hi = text.length;
-    let bestEnd = -1;
-    let emittedRemainder = false;
-
-    for (;;) {
-      signal?.throwIfAborted();
-      const rawProbe = Math.min(text.length, cursor + probeSpan);
-      const probeEnd = rawProbe >= text.length
-        ? text.length
-        : snapOffSurrogateBoundary(text, rawProbe, cursor);
-      const candidate = stripUnpairedSurrogates(text.slice(cursor, probeEnd));
-      const candidateToks = candidate.length > 0
-        ? await countFormattedTokens(tokenizer, candidate, header, formatPayload)
-        : 0;
-
-      if (candidateToks <= maxTokens) {
-        if (probeEnd >= text.length) {
-          if (candidate.length > 0) {
-            const bodyToks = formatPayload ? (await tokenizer.tokenize(candidate)).length : candidateToks;
-            out.push({
-              text: candidate,
-              pos: basePos + cursor,
-              tokens: bodyToks,
-              ...(header ? { header } : {}),
-            });
-          }
-          emittedRemainder = true;
-          break;
-        }
-        bestEnd = probeEnd;
-        lo = advanceOneCodePoint(text, probeEnd);
-        probeSpan = Math.min(remainingLen, Math.max(probeSpan * 2, (probeEnd - cursor) * 2));
-      } else {
-        hi = probeEnd - 1;
-        while (hi > cursor && isSurrogateSplit(text, hi)) hi--;
-        break;
-      }
+    const bracket = await bracketChunkEnd(ctx, cursor, minEnd, estChars);
+    if (bracket.done) {
+      if (bracket.tail) out.push(bracket.tail);
+      break;
     }
-
-    if (emittedRemainder) break;
-
-    while (lo <= hi) {
-      signal?.throwIfAborted();
-      const rawMid = (lo + hi) >>> 1;
-      const mid = snapOffSurrogateBoundary(text, rawMid, cursor);
-      if (mid < lo || mid > hi) {
-        break;
-      }
-      const candidate = stripUnpairedSurrogates(text.slice(cursor, mid));
-      const candidateToks = candidate.length > 0
-        ? await countFormattedTokens(tokenizer, candidate, header, formatPayload)
-        : 0;
-      if (candidateToks <= maxTokens) {
-        bestEnd = mid;
-        lo = advanceOneCodePoint(text, mid);
-      } else {
-        hi = mid - 1;
-        while (hi > cursor && isSurrogateSplit(text, hi)) hi--;
-      }
-    }
-
+    const bestEnd = await refineChunkEnd(ctx, cursor, bracket.lo, bracket.hi, bracket.bestEnd);
     if (bestEnd < 0) {
       // Even a single code point exceeds maxTokens: drop it rather than emitting
       // an over-budget chunk or splitting a surrogate pair.
@@ -255,42 +308,11 @@ async function sliceByExactSourceOffsets(
     lastChunkChars = bestEnd - cursor;
     const slice = stripUnpairedSurrogates(text.slice(cursor, bestEnd));
     if (slice.length > 0) {
-      const bodyToks = (await tokenizer.tokenize(slice)).length;
-      out.push({
-        text: slice,
-        pos: basePos + cursor,
-        tokens: bodyToks,
-        ...(header ? { header } : {}),
-      });
+      out.push(chunkAt(ctx, slice, cursor, (await tokenizer.tokenize(slice)).length));
     }
-
     if (bestEnd >= text.length) break;
 
-    // Exact source-offset overlap via binary search in (cursor, bestEnd)
-    let nextCursor = bestEnd;
-    if (overlapTokens > 0 && bestEnd > minEnd) {
-      const targetOverlap = Math.min(overlapTokens, Math.floor(maxTokens / 2));
-      let oLo = advanceOneCodePoint(text, cursor);
-      let oHi = bestEnd;
-      let bestStart = bestEnd;
-      while (oLo <= oHi) {
-        signal?.throwIfAborted();
-        const rawMid = (oLo + oHi) >>> 1;
-        const mid = snapOffSurrogateBoundary(text, rawMid, cursor);
-        if (mid < oLo || mid > oHi) break;
-        const overlapSlice = text.slice(mid, bestEnd);
-        const overlapToks = (await tokenizer.tokenize(overlapSlice)).length;
-        if (overlapToks <= targetOverlap) {
-          bestStart = mid;
-          oHi = mid - 1;
-          while (oHi > cursor && isSurrogateSplit(text, oHi)) oHi--;
-        } else {
-          oLo = advanceOneCodePoint(text, mid);
-        }
-      }
-      if (bestStart > cursor) nextCursor = bestStart;
-    }
-
+    const nextCursor = await overlapStart(ctx, cursor, minEnd, bestEnd, overlapTokens);
     cursor = nextCursor > cursor ? nextCursor : bestEnd;
   }
 
