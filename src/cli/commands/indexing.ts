@@ -2,7 +2,7 @@
 
 import fastGlob from "fast-glob";
 import { createCommandProcessor } from "../../runtime/processors.js";
-import { hasProcessorMode, requireProcessor } from "../../processor-store.js";
+import { requireProcessor } from "../../processor-store.js";
 import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../embed-lock.js";
 import { readFileSync, statSync } from "fs";
@@ -48,6 +48,7 @@ import {
   isPathInsideDir,
   resolve,
 } from "../../core/paths.js";
+import { hasProcessorMode } from "../../storage/processor-state.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).

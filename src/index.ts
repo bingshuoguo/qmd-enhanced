@@ -77,7 +77,7 @@ export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDe
 export { createCommandProcessor } from "./runtime/processors.js";
 export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./runtime/processors.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
-import { requireProcessor, hasProcessorMode } from "./processor-store.js";
+import { requireProcessor } from "./processor-store.js";
 import type {
   DocumentMetadata,
   MetadataScalar,
@@ -134,6 +134,7 @@ import {
 import {
   type HybridQueryExplain,
 } from "./core/explain.js";
+import { hasProcessorMode } from "./storage/processor-state.js";
 
 // Re-export types for SDK consumers
 export type {

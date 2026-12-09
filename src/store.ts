@@ -124,7 +124,7 @@ import type {
 } from "./collections.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
 import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
-import { initializeProcessorSchema, requireProcessor, reindexProcessedFiles, removeProcessorState, renameProcessorState } from "./processor-store.js";
+import { requireProcessor, reindexProcessedFiles } from "./processor-store.js";
 import { compileMetadataFilter, type MetadataFilter } from "./core/metadata-filter.js";
 import {
   initializeMetadataSchema,
@@ -155,6 +155,7 @@ import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain 
 import {
   type RerankDocument,
 } from "./runtime/llm-types.js";
+import { initializeProcessorSchema, removeProcessorState, renameProcessorState } from "./storage/processor-state.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { handelize } from "./core/paths.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
