@@ -2621,3 +2621,12 @@ export async function disposeDefaultLlamaCpp(): Promise<void> {
     defaultLlamaCpp = null;
   }
 }
+
+/**
+ * Get the LlamaCpp instance for a store — prefers the store's own instance,
+ * falls back to the global singleton.
+ */
+/** The holder's own LlamaCpp instance, else the process default. */
+export function getLlm(holder: { llm?: LlamaCpp }): LlamaCpp {
+  return holder.llm ?? getDefaultLlamaCpp();
+}

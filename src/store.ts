@@ -74,12 +74,13 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 // Note: node:path resolve is not imported — we export our own cross-platform resolve()
 import fastGlob from "fast-glob";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath } from "./core/paths.js";
+import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath, splitGlobMask } from "./core/paths.js";
 import {
   LlamaCpp,
   getDefaultLlamaCpp,
   withLLMSessionForLlm,
   type ILLMSession,
+  getLlm,
 } from "./runtime/llm.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
@@ -182,6 +183,8 @@ import {
 } from "./storage/contexts.js";
 import { escapeLikePattern } from "./storage/queries.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { splitGlobMask } from "./core/paths.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { STATUS_METADATA_KEY_LIMIT, getEmbeddingVectorSamples, getHashesNeedingEmbedding, getIndexHealth, getStatus, getStatusSummary, type CollectionInfo, type IndexStatus, type IndexStatusSummary, type EmbeddingVectorSample, type IndexHealthInfo } from "./storage/health.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { countActiveDocuments, countContentVectors, getLatestDocumentModifiedAt, getDocumentHash, getDocumentContent, countDocumentsInCollection, listDocumentsWithMeta, getSqliteVersion, getVecVersion, getEmbeddingFingerprintGroups, escapeLikePattern } from "./storage/queries.js";
@@ -219,49 +222,6 @@ export const DEFAULT_RERANK_MODEL = DEFAULT_RERANK_MODEL_URI;
 export const DEFAULT_QUERY_MODEL = DEFAULT_GENERATE_MODEL_URI;
 export const DEFAULT_GLOB = "**/*.md";
 
-/**
- * Split a collection glob mask into fast-glob patterns.
- *
- * `--mask "a.md,*.txt"` is a comma-separated union (issue #557), but
- * fast-glob treats a comma outside `{...}` as a literal character, so
- * the joined string matches nothing. Brace form `{a.md,*.txt}` is
- * already valid glob syntax and is left intact.
- *
- * Commas inside `{...}` or `[...]` are not separators. Empty segments
- * after the split are dropped.
- */
-export function splitGlobMask(mask: string): string[] {
-  const parts: string[] = [];
-  let current = "";
-  let braceDepth = 0;
-  let bracketDepth = 0;
-
-  for (const ch of mask) {
-    if (ch === "{") {
-      braceDepth++;
-      current += ch;
-    } else if (ch === "}" && braceDepth > 0) {
-      braceDepth--;
-      current += ch;
-    } else if (ch === "[") {
-      bracketDepth++;
-      current += ch;
-    } else if (ch === "]" && bracketDepth > 0) {
-      bracketDepth--;
-      current += ch;
-    } else if (ch === "," && braceDepth === 0 && bracketDepth === 0) {
-      const trimmed = current.trim();
-      if (trimmed) parts.push(trimmed);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-
-  const trimmed = current.trim();
-  if (trimmed) parts.push(trimmed);
-  return parts.length > 0 ? parts : [mask];
-}
 
 export const DEFAULT_MULTI_GET_MAX_BYTES = 64 * 1024; // 64KB
 
@@ -280,13 +240,6 @@ export const DEFAULT_EMBED_MAX_DURATION_MS = 30 * 60 * 1000; // 30 minutes; see 
 export { CHUNKER_VERSION, CHUNK_HEADER_VERSION, estimateCharsPerToken, type TokenChunk };
 
 
-/**
- * Get the LlamaCpp instance for a store — prefers the store's own instance,
- * falls back to the global singleton.
- */
-function getLlm(store: Store): LlamaCpp {
-  return store.llm ?? getDefaultLlamaCpp();
-}
 
 // =============================================================================
 // Smart Chunking - Break Point Detection

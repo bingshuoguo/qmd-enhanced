@@ -10,7 +10,6 @@ import {
   DEFAULT_EMBED_MAX_BATCH_BYTES,
   DEFAULT_EMBED_MAX_DOCS_PER_BATCH,
   DEFAULT_GLOB,
-  splitGlobMask,
   reindexCollection,
   scanWriteBatch,
   REINDEX_MAX_FILE_SIZE,
@@ -31,6 +30,7 @@ import {
   getRealPath,
   isPathInsideDir,
   resolve,
+  splitGlobMask,
 } from "../../core/paths.js";
 import { hasProcessorMode } from "../../storage/processor-state.js";
 import { isRemoteEmbedModel } from "../../core/model-presets.js";
