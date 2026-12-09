@@ -24,7 +24,10 @@ import {
   splitMarkdownAtomicUnits,
   type AtomicUnit,
 } from "../core/markdown.js";
-import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "../core/text.js";
+import { isSurrogateSplit, snapOffSurrogateBoundary, estimateCharsPerToken } from "../core/text.js";
+import { chunkDocumentLegacyV1, chunkDocumentAsync } from "./chunker-legacy.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { estimateCharsPerToken } from "../core/text.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { CHUNKER_VERSION, CHUNK_HEADER_VERSION } from "../core/embedding-contract.js";
 
@@ -69,50 +72,16 @@ export interface StructuredChunkOptions {
    * within `maxTokens`.
    */
   formatPayload?: (text: string, header?: string) => string;
-  /**
-   * Legacy v1 character chunker (without v2 Chinese sentence breakpoints)
-   * strictly reserved for `remote-openai:` so remote v1 chunk boundaries stay
-   * byte-for-byte identical under the same fingerprint.
-   */
-  remoteLegacyCharChunk: (
-    content: string,
-    maxChars: number,
-    overlapChars: number,
-    windowChars: number,
-  ) => { text: string; pos: number }[];
-  fallbackCharChunkAsync?: (
-    content: string,
-    maxChars: number,
-    overlapChars: number,
-    windowChars: number,
-    filepath?: string,
-    chunkStrategy?: "auto" | "regex",
-  ) => Promise<{ text: string; pos: number }[]>;
 }
 
 // =============================================================================
 // Dynamic CJK-Aware Char/Token Estimator (Sync Fallback)
 // =============================================================================
 
-const ZH_CHARS_PER_TOKEN = 1.35;
-const EN_CHARS_PER_TOKEN = 4.0;
-
-/**
- * Estimate average characters per token using the Stage 0 empirical harmonic
- * formula: `1 / (r_cjk / 1.35 + (1 - r_cjk) / 4.0)`.
- */
-export function estimateCharsPerToken(text: string): number {
-  const r = cjkCharRatio(text);
-  if (r <= 0) return EN_CHARS_PER_TOKEN;
-  if (r >= 1) return ZH_CHARS_PER_TOKEN;
-  return 1 / (r / ZH_CHARS_PER_TOKEN + (1 - r) / EN_CHARS_PER_TOKEN);
-}
 
 // =============================================================================
 // UTF-16 Surrogate Safety
 // =============================================================================
-
-
 
 function advanceOneCodePoint(text: string, pos: number): number {
   if (pos >= text.length) return text.length;
@@ -461,15 +430,14 @@ export async function chunkDocumentByTokensStructured(
     chunkStrategy = "regex",
     signal,
     formatPayload,
-    remoteLegacyCharChunk,
-    fallbackCharChunkAsync,
   } = options;
 
   // Remote OpenAI-compatible embeddings use the fixed v1 legacy char-chunk
-  // contract (no local tokenizer, no v2 Chinese sentence breakpoints).
+  // contract (no local tokenizer, no v2 Chinese sentence breakpoints), so
+  // remote chunk boundaries stay byte-for-byte identical under one fingerprint.
   if (tokenizer.embedModelName?.startsWith("remote-openai:")) {
     signal?.throwIfAborted();
-    return remoteLegacyCharChunk(content, 900 * 4, Math.floor(900 * 0.15) * 4, 200 * 4)
+    return chunkDocumentLegacyV1(content, 900 * 4, Math.floor(900 * 0.15) * 4, 200 * 4)
       .map(chunk => ({ ...chunk, tokens: Math.ceil(chunk.text.length / 4) }));
   }
 
@@ -477,7 +445,7 @@ export async function chunkDocumentByTokensStructured(
 
   // For AST-chunked source code files, preserve AST break-point boundaries
   // using dynamic char estimation + exact token enforcement.
-  if (chunkStrategy === "auto" && isCodeFilePath(filepath) && fallbackCharChunkAsync) {
+  if (chunkStrategy === "auto" && isCodeFilePath(filepath)) {
     return chunkCodeWithExactTokens(tokenizer, content, options);
   }
 
@@ -692,13 +660,13 @@ async function chunkCodeWithExactTokens(
   content: string,
   options: StructuredChunkOptions,
 ): Promise<TokenChunk[]> {
-  const { maxTokens, overlapTokens, windowTokens, filepath, chunkStrategy, signal, formatPayload, fallbackCharChunkAsync } = options;
+  const { maxTokens, overlapTokens, windowTokens, filepath, chunkStrategy, signal, formatPayload } = options;
   const estRatio = Math.min(3, estimateCharsPerToken(content));
   const maxChars = Math.max(100, Math.floor(maxTokens * estRatio));
   const overlapChars = Math.floor(overlapTokens * estRatio);
   const windowChars = Math.floor(windowTokens * estRatio);
 
-  const initialChunks = await fallbackCharChunkAsync!(content, maxChars, overlapChars, windowChars, filepath, chunkStrategy);
+  const initialChunks = await chunkDocumentAsync(content, maxChars, overlapChars, windowChars, filepath, chunkStrategy);
   const results: TokenChunk[] = [];
   for (const chunk of initialChunks) {
     signal?.throwIfAborted();

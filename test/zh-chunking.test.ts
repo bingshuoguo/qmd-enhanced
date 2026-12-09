@@ -14,7 +14,6 @@ import {
   estimateCharsPerToken,
   type TokenChunkTokenizer,
 } from "../src/indexing/chunker.js";
-import { chunkDocument } from "../src/store.js";
 
 /**
  * Deterministic mock tokenizer reflecting Stage 0 empirical compression ratios:
@@ -187,7 +186,6 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
       windowTokens: 80,
       filepath: "cache.md",
       title: "分布式缓存架构",
-      remoteLegacyCharChunk: chunkDocument,
     });
 
     expect(chunks.length).toBeGreaterThanOrEqual(3);
@@ -215,7 +213,6 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
       overlapTokens: 20,
       windowTokens: 30,
       filepath: "emoji.md",
-      remoteLegacyCharChunk: chunkDocument,
     });
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
@@ -227,24 +224,11 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
     const tokenizer = createMockTokenizer("remote-openai:deadbeef");
     // Pure Chinese sentences with 。 — legacy v1 MUST split at 3600 / 3060, NOT at Chinese sentence ends
     const doc = "测试文档内容。".repeat(700); // 4900 chars, no newlines
-    const legacyChunk = (content: string, maxChars: number, overlapChars: number) => {
-      // Inline mirror of legacy v1 (no Chinese sentence breaks -> cuts at exact maxChars)
-      const out: { text: string; pos: number }[] = [];
-      let pos = 0;
-      while (pos < content.length) {
-        const end = Math.min(content.length, pos + maxChars);
-        out.push({ text: content.slice(pos, end), pos });
-        if (end >= content.length) break;
-        pos = end - overlapChars;
-      }
-      return out;
-    };
     const chunks = await chunkDocumentByTokensStructured(tokenizer, doc, {
       maxTokens: 900,
       overlapTokens: 135,
       windowTokens: 200,
       filepath: "remote.md",
-      remoteLegacyCharChunk: legacyChunk,
     });
     expect(chunks.length).toBeGreaterThanOrEqual(2);
     expect(chunks[0]!.text.length).toBe(3600);
@@ -265,7 +249,6 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
       filepath: "mixed.md",
       title: "混排文档标题",
       formatPayload,
-      remoteLegacyCharChunk: chunkDocument,
     });
 
     expect(chunks.length).toBeGreaterThan(2);
@@ -304,7 +287,6 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
         overlapTokens: 30,
         windowTokens: 40,
         filepath: "fm-only.md",
-        remoteLegacyCharChunk: chunkDocument,
       });
       expect(chunks).toEqual([]);
     }
@@ -330,7 +312,6 @@ describe("src/chunker.ts — dynamic estimation & token-space atomic packing", (
       overlapTokens: 135,
       windowTokens: 200,
       filepath: "huge.md",
-      remoteLegacyCharChunk: chunkDocument,
     });
     expect(chunks.length).toBeGreaterThan(10);
     // O(N^2) previously tokenized >4.2M chars for a 50k line; bounded exponential

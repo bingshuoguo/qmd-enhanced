@@ -4,7 +4,6 @@ import { existsSync } from "fs";
 import {
   extractSnippet,
   addLineNumbers,
-  type ChunkStrategy,
 } from "../store.js";
 import type { DocumentMetadata } from "../core/metadata.js";
 import type { MetadataFilter } from "../core/metadata-filter.js";
@@ -24,6 +23,9 @@ import {
 import {
   resolveVirtualPath,
 } from "../storage/collections.js";
+import {
+  type ChunkStrategy,
+} from "../indexing/chunker-legacy.js";
 
 export type OutputOptions = {
   format: OutputFormat;

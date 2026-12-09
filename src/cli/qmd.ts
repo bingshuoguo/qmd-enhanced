@@ -19,7 +19,6 @@ import {
   findSimilarFiles,
   clearAllEmbeddings,
   DEFAULT_MULTI_GET_MAX_BYTES,
-  type ReindexResult,
 } from "../store.js";
 import { isJevModel } from "../runtime/jev.js";
 import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../runtime/llm.js";
@@ -126,6 +125,9 @@ import {
 import {
   getStatus,
 } from "../storage/health.js";
+import {
+  type ReindexResult,
+} from "../indexing/write-batch.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";

@@ -11,11 +11,9 @@ import {
   DEFAULT_EMBED_MAX_DOCS_PER_BATCH,
   DEFAULT_GLOB,
   reindexCollection,
-  scanWriteBatch,
   REINDEX_MAX_FILE_SIZE,
   generateEmbeddings,
   EmbedLockBusyError,
-  type ChunkStrategy,
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../storage/metadata-store.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../config/collections.js";
@@ -61,6 +59,12 @@ import {
 import {
   getHashesNeedingEmbedding,
 } from "../../storage/health.js";
+import {
+  scanWriteBatch,
+} from "../../indexing/write-batch.js";
+import {
+  type ChunkStrategy,
+} from "../../indexing/chunker-legacy.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).

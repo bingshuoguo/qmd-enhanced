@@ -151,3 +151,17 @@ export function snapOffSurrogateBoundary(content: string, pos: number, floor: nu
   const retreat = pos - 1;
   return retreat > floor ? retreat : pos + 1;
 }
+
+const ZH_CHARS_PER_TOKEN = 1.35;
+const EN_CHARS_PER_TOKEN = 4.0;
+
+/**
+ * Estimate average characters per token using the Stage 0 empirical harmonic
+ * formula: `1 / (r_cjk / 1.35 + (1 - r_cjk) / 4.0)`.
+ */
+export function estimateCharsPerToken(text: string): number {
+  const r = cjkCharRatio(text);
+  if (r <= 0) return EN_CHARS_PER_TOKEN;
+  if (r >= 1) return ZH_CHARS_PER_TOKEN;
+  return 1 / (r / ZH_CHARS_PER_TOKEN + (1 - r) / EN_CHARS_PER_TOKEN);
+}

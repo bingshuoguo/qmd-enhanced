@@ -5,11 +5,6 @@ import type { Database } from "../storage/db.js";
 import { syncDocumentMetadata } from "../storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION } from "../core/metadata.js";
 import {
-  scanWriteBatch,
-  type ReindexResult,
-  type ReindexProgress,
-} from "../store.js";
-import {
   executeProcessor,
   processorFingerprint,
   snapshotProcessor,
@@ -32,6 +27,11 @@ import {
 import {
   ProcessorFailure,
 } from "../core/processor-spec.js";
+import {
+  scanWriteBatch,
+  type ReindexResult,
+  type ReindexProgress,
+} from "./write-batch.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { initializeProcessorSchema, hasProcessorMode, removeProcessorState, renameProcessorState } from "../storage/processor-state.js";
 

@@ -25,12 +25,12 @@ import {
   extractQueryTerms,
   type TokenizeDictInput,
 } from "./core/zh-tokenizer.js";
-import { estimateCharsPerToken } from "./indexing/chunker.js";
 import { formatChunkHeader, parseMarkdownStructure } from "./core/markdown.js";
 import {
   containsCjk,
   hasIdentifierOrExactSignal,
   normalizeFullwidthAlnum,
+  estimateCharsPerToken,
 } from "./core/text.js";
 
 // =============================================================================

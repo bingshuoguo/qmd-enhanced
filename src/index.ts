@@ -34,11 +34,8 @@ import {
   type HybridQueryOptions,
   type StructuredSearchOptions,
   type SearchHooks,
-  type ReindexProgress,
-  type ReindexResult,
   type EmbedProgress,
   type EmbedResult,
-  type ChunkStrategy,
 } from "./store.js";
 import {
   LlamaCpp,
@@ -143,6 +140,13 @@ import {
   type IndexStatus,
   type IndexHealthInfo,
 } from "./storage/health.js";
+import {
+  type ReindexProgress,
+  type ReindexResult,
+} from "./indexing/write-batch.js";
+import {
+  type ChunkStrategy,
+} from "./indexing/chunker-legacy.js";
 
 // Re-export types for SDK consumers
 export type {
