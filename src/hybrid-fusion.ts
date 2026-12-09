@@ -22,14 +22,16 @@
  */
 
 import {
-  containsCjk,
   extractQueryTerms,
-  hasIdentifierOrExactSignal,
-  normalizeFullwidthAlnum,
   type TokenizeDictInput,
 } from "./cjk.js";
 import { estimateCharsPerToken } from "./chunker.js";
 import { formatChunkHeader, parseMarkdownStructure } from "./markdown-structure.js";
+import {
+  containsCjk,
+  hasIdentifierOrExactSignal,
+  normalizeFullwidthAlnum,
+} from "./core/text.js";
 
 // =============================================================================
 // Constants

@@ -18,13 +18,13 @@
  *      (never invokes local tokenizer and never applies v2 Chinese sentence breaks).
  */
 
-import { cjkCharRatio } from "./cjk.js";
 import {
   formatChunkHeader,
   parseMarkdownStructure,
   splitMarkdownAtomicUnits,
   type AtomicUnit,
 } from "./markdown-structure.js";
+import { cjkCharRatio } from "./core/text.js";
 
 // =============================================================================
 // Version Constants (encoded in local getEmbeddingFingerprint)

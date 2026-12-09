@@ -56,9 +56,7 @@ import {
   type VectorMigrationProgress,
 } from "./store-migrations.js";
 import {
-  containsCjk,
   extractQueryTerms,
-  normalizeFullwidthAlnum,
   tokenizeForIndex,
   type TokenizeDictInput,
 } from "./cjk.js";
@@ -139,6 +137,10 @@ import {
   type MetadataKeyOverview,
 } from "./metadata-store.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI } from "./core/model-presets.js";
+import {
+  containsCjk,
+  normalizeFullwidthAlnum,
+} from "./core/text.js";
 
 // =============================================================================
 // Configuration

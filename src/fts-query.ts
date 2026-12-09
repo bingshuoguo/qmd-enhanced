@@ -22,14 +22,16 @@
  */
 
 import {
+  tokenizeHanQuery,
+  type TokenizeDictInput,
+} from "./cjk.js";
+import {
   containsCjk,
   containsHan,
   isZhStopWord,
   normalizeFullwidthAlnum,
   splitHanSegments,
-  tokenizeHanQuery,
-  type TokenizeDictInput,
-} from "./cjk.js";
+} from "./core/text.js";
 
 // =============================================================================
 // Constants
