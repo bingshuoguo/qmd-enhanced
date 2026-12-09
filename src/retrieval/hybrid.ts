@@ -24,6 +24,8 @@ import {
   reciprocalRankFusion,
   buildRrfTrace,
   fuseRerankRanks,
+  convexExplain,
+  rrfExplain,
 } from "./fusion.js";
 import { hasVectorIndex } from "../storage/vec-layout.js";
 import { shouldSkipExpansionForQuery } from "./expansion.js";
@@ -362,59 +364,10 @@ export async function executeHybridRetrieval(
     blendedScore: number,
   ): HybridQueryExplain | undefined => {
     if (!explain) return undefined;
-    if (useConvex) {
-      const cTrace = convexTraceByFile?.get(file);
-      return {
-        fusionMode: "convex",
-        ftsScores: cTrace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
-        vectorScores: cTrace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
-        rrf: {
-          rank: rrfRank,
-          positionScore,
-          baseScore: cTrace?.totalScore ?? 0,
-          topRankBonus: 0,
-          totalScore: cTrace?.totalScore ?? 0,
-          contributions: cTrace?.contributions.map(c => ({
-            listIndex: c.listIndex,
-            source: c.source,
-            queryType: c.queryType,
-            query: c.query,
-            rank: c.rank,
-            weight: c.weight,
-            backendScore: c.backendScore,
-            rrfContribution: c.contribution,
-          })) ?? [],
-        },
-        ...(cTrace ? {
-          convex: {
-            vecNorm: cTrace.vecNorm,
-            ftsNorm: cTrace.ftsNorm,
-            wFts: cTrace.wFts,
-            totalScore: cTrace.totalScore,
-          },
-        } : {}),
-        rerankScore,
-        rerankRank,
-        blendedScore,
-      };
-    }
-    const trace = rrfTraceByFile?.get(file);
-    return {
-      fusionMode: "rrf",
-      ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
-      vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
-      rrf: {
-        rank: rrfRank,
-        positionScore,
-        baseScore: trace?.baseScore ?? 0,
-        topRankBonus: trace?.topRankBonus ?? 0,
-        totalScore: trace?.totalScore ?? 0,
-        contributions: trace?.contributions ?? [],
-      },
-      rerankScore,
-      rerankRank,
-      blendedScore,
-    };
+    const ranks = { rrfRank, positionScore, rerankScore, rerankRank, blendedScore };
+    return useConvex
+      ? convexExplain(convexTraceByFile?.get(file), ranks)
+      : rrfExplain(rrfTraceByFile?.get(file), ranks, { withFusionMode: true });
   };
 
   return rerankAndFinalize(store, {
@@ -943,25 +896,9 @@ export async function structuredSearch(
     minScore,
     limit,
     // structuredSearch's explain payload has never carried `fusionMode`; kept as-is.
-    explainFor: (file, rrfRank, positionScore, rerankScore, rerankRank, blendedScore) => {
-      if (!explain) return undefined;
-      const trace = rrfTraceByFile?.get(file);
-      return {
-        ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
-        vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
-        rrf: {
-          rank: rrfRank,
-          positionScore,
-          baseScore: trace?.baseScore ?? 0,
-          topRankBonus: trace?.topRankBonus ?? 0,
-          totalScore: trace?.totalScore ?? 0,
-          contributions: trace?.contributions ?? [],
-        },
-        rerankScore,
-        rerankRank,
-        blendedScore,
-      };
-    },
+    explainFor: (file, rrfRank, positionScore, rerankScore, rerankRank, blendedScore) => explain
+      ? rrfExplain(rrfTraceByFile?.get(file), { rrfRank, positionScore, rerankScore, rerankRank, blendedScore }, { withFusionMode: false })
+      : undefined,
     hooks,
     signal,
   });

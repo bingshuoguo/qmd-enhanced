@@ -22,7 +22,7 @@ import {
   hasIdentifierOrExactSignal,
 } from "../core/text.js";
 import { type RankedResult } from "../core/results.js";
-import { type RRFScoreTrace, type RRFContributionTrace } from "../core/explain.js";
+import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain } from "../core/explain.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { shouldSkipExpansionForQuery } from "./expansion.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
@@ -470,4 +470,82 @@ export function fuseRerankRanks(
     fusion.set(r.file, { rrfRank, rerankRank, positionScore, score });
   });
   return fusion;
+}
+
+// =============================================================================
+// Explain payloads (`--explain`)
+// =============================================================================
+
+/** Ranks and scores of one result after rerank fusion (or fusion rank only without rerank). */
+export type ExplainRanks = {
+  rrfRank: number;
+  positionScore: number;
+  rerankScore: number;
+  rerankRank: number;
+  blendedScore: number;
+};
+
+/**
+ * Explain payload for an RRF-fused result. `withFusionMode` adds
+ * `fusionMode: "rrf"` (executeHybridRetrieval); structuredSearch has never
+ * emitted it.
+ */
+export function rrfExplain(
+  trace: RRFScoreTrace | undefined,
+  r: ExplainRanks,
+  opts: { withFusionMode: boolean },
+): HybridQueryExplain {
+  return {
+    ...(opts.withFusionMode ? { fusionMode: "rrf" as const } : {}),
+    ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
+    vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
+    rrf: {
+      rank: r.rrfRank,
+      positionScore: r.positionScore,
+      baseScore: trace?.baseScore ?? 0,
+      topRankBonus: trace?.topRankBonus ?? 0,
+      totalScore: trace?.totalScore ?? 0,
+      contributions: trace?.contributions ?? [],
+    },
+    rerankScore: r.rerankScore,
+    rerankRank: r.rerankRank,
+    blendedScore: r.blendedScore,
+  };
+}
+
+/** Explain payload for a Convex-fused (two-way CJK) result. */
+export function convexExplain(cTrace: ConvexTrace | undefined, r: ExplainRanks): HybridQueryExplain {
+  return {
+    fusionMode: "convex",
+    ftsScores: cTrace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
+    vectorScores: cTrace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
+    rrf: {
+      rank: r.rrfRank,
+      positionScore: r.positionScore,
+      baseScore: cTrace?.totalScore ?? 0,
+      topRankBonus: 0,
+      totalScore: cTrace?.totalScore ?? 0,
+      contributions: cTrace?.contributions.map(c => ({
+        listIndex: c.listIndex,
+        source: c.source,
+        queryType: c.queryType,
+        query: c.query,
+        rank: c.rank,
+        weight: c.weight,
+        backendScore: c.backendScore,
+        rrfContribution: c.contribution,
+      })) ?? [],
+    },
+    ...(cTrace ? {
+      convex: {
+        vecNorm: cTrace.vecNorm,
+        ftsNorm: cTrace.ftsNorm,
+        wFts: cTrace.wFts,
+        totalScore: cTrace.totalScore,
+      },
+    } : {}),
+    rerankScore: r.rerankScore,
+    rerankRank: r.rerankRank,
+    blendedScore: r.blendedScore,
+  };
 }
