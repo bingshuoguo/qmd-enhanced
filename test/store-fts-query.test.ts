@@ -20,7 +20,7 @@ import {
   syncConfigToDb,
   type Store,
 } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 describe("buildFTS5Query (stopword & prefix rules)", () => {
   test("drops English function stopwords when content terms remain", () => {

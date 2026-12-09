@@ -36,7 +36,7 @@ import {
   type ContextMap,
   type Collection,
   type CollectionConfig,
-} from "../collections.js";
+} from "../config/collections.js";
 import { copyCommandProcessorSpec } from "../core/processor-spec.js";
 
 /**

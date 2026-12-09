@@ -7,7 +7,7 @@ import { createStore } from "../store.js";
 import { RemoteEmbedder } from "../runtime/remote-embed.js";
 import { JevReranker, isJevModel } from "../runtime/jev.js";
 import { setDefaultLlamaCpp, LlamaCpp } from "../runtime/llm.js";
-import { loadConfig, updateConfig, withConfigLocked, type CollectionConfig } from "../collections.js";
+import { loadConfig, updateConfig, withConfigLocked, type CollectionConfig } from "../config/collections.js";
 import { isConfigTrusted, localConfigIsFullyTrusted, sanitizeConfigForTrust } from "./config-trust.js";
 import { resolveModels, isRemoteEmbedModel } from "../core/model-presets.js";
 import { homedir, resolve } from "../core/paths.js";

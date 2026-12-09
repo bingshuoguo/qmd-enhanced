@@ -42,7 +42,7 @@ import {
   findActiveDocument,
   findDocument,
 } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(thisDir, "..");

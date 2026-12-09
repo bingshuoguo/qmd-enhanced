@@ -30,7 +30,7 @@ import {
   resolveEmbedModel,
   resolveModels,
 } from "../src/runtime/llm.js";
-import { gatedItems, hasGatedItems, sensitiveDigest, type BuiltinModels } from "../src/trust.js";
+import { gatedItems, hasGatedItems, sensitiveDigest, type BuiltinModels } from "../src/config/trust.js";
 import {
   chunkDocument,
   createStore,
@@ -47,7 +47,7 @@ import {
   setConfigSource,
   updateConfig,
   type CollectionConfig,
-} from "../src/collections.js";
+} from "../src/config/collections.js";
 import {
   configSetEmbed,
   configSetLang,

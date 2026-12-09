@@ -19,8 +19,8 @@ import {
   type ChunkStrategy,
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../storage/metadata-store.js";
-import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../collections.js";
-import { isCollectionPathInsideProject, isLocalConfigPath } from "../../trust.js";
+import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../config/collections.js";
+import { isCollectionPathInsideProject, isLocalConfigPath } from "../../config/trust.js";
 import { c, cursor, isTTY, progress, formatETA, formatBytes, renderProgressBar } from "../term.js";
 import { resolveLocalConfigTrust } from "../config-trust.js";
 import { getStore, getDb, closeDb, resolveEmbedModelForCli } from "../context.js";

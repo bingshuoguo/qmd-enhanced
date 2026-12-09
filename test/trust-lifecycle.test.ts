@@ -34,11 +34,11 @@ import {
   recordTrust,
   revokeTrust,
   type UpdateHook,
-} from "../src/trust.js";
+} from "../src/config/trust.js";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(thisDir, "..");
-const trustModuleUrl = pathToFileURL(join(projectRoot, "src", "trust.ts")).href;
+const trustModuleUrl = pathToFileURL(join(projectRoot, "src", "config", "trust.ts")).href;
 const isBunRuntime = "Bun" in globalThis;
 const tsxCli = join(projectRoot, "node_modules", "tsx", "dist", "cli.mjs");
 const runnerArgs = isBunRuntime ? [] : [tsxCli];

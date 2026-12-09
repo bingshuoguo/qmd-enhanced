@@ -31,7 +31,7 @@ import {
   getConfigPath,
   type CollectionConfig,
   type ModelsConfig,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import { c, formatTimeAgo, formatBytes } from "../term.js";
 import {
   getStore,

@@ -94,7 +94,7 @@ import {
   type CollectionConfig,
   type NamedCollection,
   type ContextMap,
-} from "./collections.js";
+} from "./config/collections.js";
 import { resolveEmbedModel } from "./core/model-presets.js";
 import {
   type DocumentResult,
@@ -215,7 +215,7 @@ export type { ChunkStrategy } from "./store.js";
 // Re-export the per-store collection config ownership API. Each store binds one
 // scope; consumers can build scopes directly to mirror the CLI's behavior.
 export { CollectionConfigScope, ConfigScopeClosedError };
-export { PendingRenameError, CorruptPendingRenameError, ConfigLockTimeoutError, NestedConfigMutationError } from "./collections.js";
+export { PendingRenameError, CorruptPendingRenameError, ConfigLockTimeoutError, NestedConfigMutationError } from "./config/collections.js";
 export type { ConfigSourceOptions, ConfigMirror };
 
 // Re-export getDefaultDbPath for CLI/MCP that need the default database location

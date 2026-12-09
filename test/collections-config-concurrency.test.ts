@@ -49,7 +49,7 @@ import {
   setConfigSource,
   setGlobalContext,
   type CollectionConfig,
-} from "../src/collections.js";
+} from "../src/config/collections.js";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const childScript = join(thisDir, "_helpers", "config-mutation-child.ts");

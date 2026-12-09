@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createStore, RemoteEmbedder, type CollectionConfig, type QMDStore } from "../src/index.js";
 import { LlamaCpp, DEFAULT_EMBED_MODEL_URI as DEFAULT_EMBED_MODEL, formatDocForEmbedding, formatQueryForEmbedding, pullModels, setNodeLlamaCppModuleForTest, withLLMSessionForLlm } from "../src/runtime/llm.js";
 import { getEmbeddingFingerprint, createStore as openInternal } from "../src/store.js";
-import { sensitiveDigest, type SensitiveSnapshot } from "../src/trust.js";
+import { sensitiveDigest, type SensitiveSnapshot } from "../src/config/trust.js";
 import { VEC_TABLE } from "../src/storage/vec-layout.js";
 
 const uri = "http://localhost:1234/v1#synthetic";

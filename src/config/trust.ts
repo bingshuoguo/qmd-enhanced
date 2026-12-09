@@ -44,12 +44,12 @@ import { createHash, randomBytes } from "crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 import { getConfigDir } from "./collections.js";
-import { openDatabase } from "./storage/db.js";
-import { qmdHomedir } from "./core/paths.js";
-import { copyRemoteEmbedOptions, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./runtime/remote-embed.js";
-import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./runtime/jev.js";
-import { normalizeEmbedModelAlias, isRemoteEmbedModel } from "./core/model-presets.js";
-import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./core/processor-spec.js";
+import { openDatabase } from "../storage/db.js";
+import { qmdHomedir } from "../core/paths.js";
+import { copyRemoteEmbedOptions, parseRemoteEmbedUri, type RemoteEmbedOptions } from "../runtime/remote-embed.js";
+import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "../runtime/jev.js";
+import { normalizeEmbedModelAlias, isRemoteEmbedModel } from "../core/model-presets.js";
+import { copyCommandProcessorSpec, type CommandProcessorSpec } from "../core/processor-spec.js";
 
 /** A collection's pre-update hook, as it will be executed. */
 export type UpdateHook = {

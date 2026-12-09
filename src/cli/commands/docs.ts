@@ -15,7 +15,7 @@ import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,
   setConfigIndexName,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import { c, formatBytes } from "../term.js";
 import { getDb, closeDb, setIndexName } from "../context.js";
 import {

@@ -30,7 +30,7 @@ import {
   hasPendingRename,
   withConfigLocked,
   setConfigSource,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import { c, formatTimeAgo } from "../term.js";
 import { collectSensitiveSnapshot, localConfigIsFullyTrusted, sanitizeConfigForTrust, trustCurrentConfig } from "../config-trust.js";
 import {
@@ -427,7 +427,7 @@ export async function collectionAdd(pwd: string, globPattern: string, name?: str
   const snap = collectSensitiveSnapshot();
   const mayRefreshTrust = (!snap.processors?.length && !snap.zhDict) || localConfigIsFullyTrusted();
   // Add to YAML config + sync to SQLite
-  const { addCollection } = await import("../../collections.js");
+  const { addCollection } = await import("../../config/collections.js");
   addCollection(collName, pwd, globPattern);
   // The user just typed this path, so it needs no separate approval (#889).
   if (mayRefreshTrust) trustCurrentConfig();

@@ -26,7 +26,7 @@ import {
   type BuiltinModels,
   type SensitiveSnapshot,
   type UpdateHook,
-} from "../src/trust.js";
+} from "../src/config/trust.js";
 
 let configDir: string;
 const origConfigDir = process.env.QMD_CONFIG_DIR;

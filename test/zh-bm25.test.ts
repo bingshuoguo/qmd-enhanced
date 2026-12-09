@@ -31,7 +31,7 @@ import {
   supportsContentlessDelete,
   syncConfigToDb,
 } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 let workDir: string;
 

@@ -20,7 +20,7 @@
  * truncate buffered pipe writes.
  */
 import { readSync } from "node:fs";
-import { CollectionConfigScope } from "../../src/collections.ts";
+import { CollectionConfigScope } from "../../src/config/collections.ts";
 import { sleepSync } from "../../src/storage/db.ts";
 import { createStore, syncConfigToDb } from "../../src/store.ts";
 

@@ -25,7 +25,7 @@ import YAML from "yaml";
 import { openDatabase } from "../src/storage/db.js";
 import type { Database } from "../src/storage/db.js";
 import { createStore, _setFtsRebuildBeforePublishHookForTesting } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 const FTS_CJK_NORMALIZED_VERSION = "2";
 

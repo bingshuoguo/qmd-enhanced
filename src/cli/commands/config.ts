@@ -13,7 +13,7 @@ import {
   updateConfig,
   withConfigLocked,
   type CollectionConfig,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import {
   DEFAULT_EMBED_MODEL,
   inspectDocumentsFtsSchema,

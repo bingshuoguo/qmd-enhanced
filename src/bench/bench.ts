@@ -379,7 +379,7 @@ export async function runBenchmark(
     backends?: string[];
     dbPath?: string;
     configPath?: string;
-    config?: import("../collections.js").CollectionConfig;
+    config?: import("../config/collections.js").CollectionConfig;
   } = {},
 ): Promise<BenchmarkResult> {
   // Load fixture

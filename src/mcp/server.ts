@@ -36,8 +36,8 @@ import {
   MetadataBindingBudgetError,
   MetadataOptionError,
 } from "../index.js";
-import { getConfigPath, loadConfig } from "../collections.js";
-import { decideLocalConfigGate, type SensitiveSnapshot } from "../trust.js";
+import { getConfigPath, loadConfig } from "../config/collections.js";
+import { decideLocalConfigGate, type SensitiveSnapshot } from "../config/trust.js";
 import { formatMetadataKeySummaries } from "../metadata-format.js";
 import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
 import { checkRequestOrigin, resolveOriginGuard } from "./origin-guard.js";

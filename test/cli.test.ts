@@ -18,7 +18,7 @@ import { openDatabase } from "../src/storage/db.ts";
 import { createStore, insertContent, insertDocument } from "../src/store.ts";
 import { VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE } from "../src/storage/vec-layout.ts";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../src/runtime/llm.ts";
-import { setConfigSource } from "../src/collections.ts";
+import { setConfigSource } from "../src/config/collections.ts";
 
 // Test fixtures directory and database path
 let testDir: string;

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
-import { findLocalConfigPath, getLocalDbPath } from "../src/collections.js";
+import { findLocalConfigPath, getLocalDbPath } from "../src/config/collections.js";
 
 function cliCommandArgs(command: string): { bin: string; args: string[] } {
   const cliPath = join(process.cwd(), "src/cli/qmd.ts");

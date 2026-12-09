@@ -78,7 +78,7 @@ import {
   type RankedResult,
   type RankedListMeta,
 } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 import { LEGACY_VEC_TABLE, VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, resolveCollectionId, vecInteger } from "../src/storage/vec-layout.js";
 
 // =============================================================================

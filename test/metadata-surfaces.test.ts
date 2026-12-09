@@ -29,7 +29,7 @@ import {
 import { replaceDocumentMetadata } from "../src/storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 let testDir: string;
 

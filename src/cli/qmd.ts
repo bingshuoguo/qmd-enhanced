@@ -35,7 +35,7 @@ import {
   getLocalDbPath,
   getConfigPath,
   configExists,
-} from "../collections.js";
+} from "../config/collections.js";
 import {
   c,
   formatBytes,
@@ -599,7 +599,7 @@ if (isMain) {
             console.error("  Omit command to clear it");
             process.exit(1);
           }
-          const { updateCollectionSettings, getCollection } = await import("../collections.js");
+          const { updateCollectionSettings, getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);
@@ -627,7 +627,7 @@ if (isMain) {
             console.error(`  ${subcommand === 'include' ? 'Include' : 'Exclude'} collection in default queries`);
             process.exit(1);
           }
-          const { updateCollectionSettings, getCollection } = await import("../collections.js");
+          const { updateCollectionSettings, getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);
@@ -646,7 +646,7 @@ if (isMain) {
             console.error("Usage: qmde collection show <name>");
             process.exit(1);
           }
-          const { getCollection } = await import("../collections.js");
+          const { getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);

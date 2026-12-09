@@ -9,7 +9,7 @@ import {
 import type { DocumentMetadata } from "../core/metadata.js";
 import type { MetadataFilter } from "../core/metadata-filter.js";
 import { escapeCSV, type OutputFormat } from "./formatter.js";
-import { loadConfig } from "../collections.js";
+import { loadConfig } from "../config/collections.js";
 import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";
 import { getDb, getActiveIndexName } from "./context.js";
 import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
