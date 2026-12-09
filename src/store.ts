@@ -107,7 +107,7 @@ import { readFileSync, realpathSync, statSync, mkdirSync } from "node:fs";
 // Note: node:path resolve is not imported — we export our own cross-platform resolve()
 import fastGlob from "fast-glob";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { qmdHomedir, resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath, handelize } from "./core/paths.js";
+import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath, handelize } from "./core/paths.js";
 import {
   LlamaCpp,
   getDefaultLlamaCpp,

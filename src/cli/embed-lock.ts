@@ -60,7 +60,7 @@
 import { readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isBusyError, openDatabase, sleepSync, type Database } from "../db.js";
-import { isQmdMcpPid, parsePidfileContent } from "./mcp-pid.js";
+import { isQmdMcpPid, parsePidfileContent } from "../runtime/process-identity.js";
 
 /**
  * Lock lifecycle (explicit, per handle):
