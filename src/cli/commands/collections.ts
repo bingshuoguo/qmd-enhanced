@@ -15,7 +15,7 @@ import {
   type ListMetadataOptions,
   type ListMetadataResult,
 } from "../../storage/metadata-store.js";
-import { formatMetadataKeySummaries, formatMetadataOverview } from "../../metadata-format.js";
+import { formatMetadataKeySummaries, formatMetadataOverview } from "../metadata-format.js";
 import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,

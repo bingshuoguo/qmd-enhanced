@@ -20,7 +20,7 @@ import type {
   MetadataKeySummary,
   MetadataKeyTypeSummary,
   MetadataValueCount,
-} from "./storage/metadata-store.js";
+} from "../storage/metadata-store.js";
 
 export interface MetadataFormatColors {
   reset: string;
