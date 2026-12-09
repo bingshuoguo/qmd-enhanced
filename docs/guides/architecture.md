@@ -1,5 +1,22 @@
 # Architecture, Chunking & Retrieval Internals
 
+## Source Layout
+
+`src/` is layered; a module may import only from its own layer or the layers listed under it.
+
+| Layer | Contents | May import |
+|---|---|---|
+| `core/` | Pure logic and contracts: text/CJK helpers, the jieba tokenizer, Markdown and frontmatter parsing, metadata, model presets, the embedding contract (formatters, chunk sizes, fingerprint), result and explain types, `qmd://` paths | `core/` |
+| `runtime/` | Models and external processes: LlamaCpp, remote embedding/reranking, collection processors, process identity | `core/` |
+| `storage/` | SQLite: schema and migrations, FTS5 index, documents, collections, contexts, vectors, cache, maintenance, health, CLI queries | `core/` (+ config types) |
+| `config/` | `index.yml` collections config and trust | `core/`, `runtime/` option types, `storage/db` |
+| `indexing/` | Chunking (structured and legacy), AST break points, reindex, embedding, embed lock, processor reindex | the layers above |
+| `retrieval/` | FTS query parsing and search, vector search, expansion, rerank, fusion, passage selection, lookup, snippets, hybrid / structured search | the layers above + `indexing/` |
+| `store.ts` | Composition root: `createStore()` and the `Store` type | all layers |
+| `index.ts`, `cli/`, `mcp/`, `bench/` | SDK, CLI, MCP server, benchmarks | anything below |
+
+`cli/` and `mcp/` run no SQL directly; `cli/commands/*` do not import each other.
+
 ## Indexing & Embedding Flows
 
 ### Indexing Flow
@@ -92,7 +109,7 @@ flowchart LR
   RF --> OUT[Final ranked results]
 ```
 
-### 1. Soft-MSM Multi-Term BM25 (`src/store.ts`)
+### 1. Soft-MSM Multi-Term BM25 (`src/retrieval/fts-query.ts`, `src/retrieval/fts-search.ts`)
 
 Upstream FTS5 joined all query terms with strict `AND`, causing 71.1% zero-hit rates on multi-term natural-language benchmarks. QMD Enhanced replaces this in `searchFTS` with zero index schema changes:
 
@@ -106,7 +123,7 @@ Upstream FTS5 joined all query terms with strict `AND`, causing 71.1% zero-hit r
   - Marked `relaxed = true` whenever the top hit matches fewer than `N` terms.
 - **Strong-Signal Probe**: For `N >= 3`, `hybridQuery` retains a lightweight `AND LIMIT 2` probe (`probeStrongSignalFTS`, without reading document bodies) so unambiguous exact matches can still bypass LLM query expansion.
 
-### 2. VH-SFT Query Expansion (`src/query-expansion-vh.ts`)
+### 2. VH-SFT Query Expansion (`src/core/expansion/vh.ts`)
 
 The default expansion model (`BiteCloud/qmd-query-expansion-vh-1.7B-gguf`, Q8_0) runs under its sealed **Profile D** training contract:
 

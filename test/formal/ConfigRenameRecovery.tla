@@ -10,7 +10,7 @@ EXTENDS Naturals
 \*   bunx everystate -config test/formal/ConfigRenameRecoveryClobber.cfg \
 \*        test/formal/ConfigRenameRecovery.tla                          exit 12
 \*
-\* src/collections.ts: a collection rename is two resources. The configuration
+\* src/config/collections.ts: a collection rename is two resources. The configuration
 \* is published first (so a refused publish loses no index data), preceded by a
 \* `.pending-rename.json` marker naming the exact old→new pair. The index half
 \* (documents, sync rows, vector partition, processor state) moves only against

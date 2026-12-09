@@ -4,7 +4,7 @@ EXTENDS Naturals
 \* Legacy: bunx everystate -config test/formal/ConfigStoresLegacy.cfg \
 \*         test/formal/ConfigStores.tla                                   exit 12
 \*
-\* src/index.ts createStore() / addCollection() / close(), src/collections.ts:
+\* src/index.ts createStore() / addCollection() / close(), src/config/collections.ts:
 \* two SDK stores in one process, each writing a collection configuration
 \* through to its own target. Legacy code kept ONE process-global
 \* `configSource`: the second createStore() replaced it, and any close() reset

@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 \* Check: bunx everystate test/formal/SQLiteLock.tla
 \* Mutation: bunx everystate -config test/formal/SQLiteLockBroken.cfg test/formal/SQLiteLock.tla
-\* src/cli/embed-lock.ts: one independent SQLite sidecar connection per
+\* src/indexing/embed-lock.ts: one independent SQLite sidecar connection per
 \* process; BEGIN EXCLUSIVE acquires its writer lock, ROLLBACK/close or process
 \* death releases it. The index database is not this sidecar.
 \* AtomicAcquire=FALSE is a deliberately broken control (check then acquire).

@@ -31,9 +31,9 @@ EXTENDS Naturals, FiniteSets
 \* deployment, not an interleaving of the code modeled here. Mixed-version and
 \* direct-handle writes are outside the promise.
 \*
-\* src/store.ts generateEmbeddings is the single entry point for the CLI, the
+\* src/indexing/embed.ts generateEmbeddings is the single entry point for the CLI, the
 \* SDK's store.embed() and direct library calls, and it takes the crash-safe
-\* sidecar embed lock (src/cli/embed-lock.ts) for the whole run:
+\* sidecar embed lock (src/indexing/embed-lock.ts) for the whole run:
 \*   - LockDomain    = TRUE  (current code): A owns the index's embed lock from
 \*                             before it inspects the partition until it has
 \*                             deleted or kept its chunks, so B cannot publish

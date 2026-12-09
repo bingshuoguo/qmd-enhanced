@@ -10,7 +10,7 @@ EXTENDS Naturals
 \*   bunx everystate -config test/formal/ProcessorReindexStaleSource.cfg \
 \*        test/formal/ProcessorReindex.tla                               exit 0
 \*
-\* src/processor-store.ts reindexProcessedFiles: who may write one output path.
+\* src/indexing/processor-store.ts reindexProcessedFiles: who may write one output path.
 \* ownershipOf() answers owned / foreign / unowned from processor_outputs;
 \* publishSource() runs inside withSourceSavepoint() (SAVEPOINT / RELEASE /
 \* ROLLBACK TO); retireSource() runs in the final pass over processor_sources.
