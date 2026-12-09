@@ -156,7 +156,7 @@ describe("rebuildFTSForCjkNormalization — bounded source scan", () => {
   test("body scan is bounded (keyset LIMIT pagination), never one unbounded .all()", () => {
     const __filename = fileURLToPath(import.meta.url);
     const ftsIndexSrc = readFileSync(
-      join(dirname(__filename), "..", "src", "fts-index.ts"),
+      join(dirname(__filename), "..", "src", "storage", "fts-index.ts"),
       "utf8"
     );
 

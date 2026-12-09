@@ -24,7 +24,7 @@
 import {
   extractQueryTerms,
   type TokenizeDictInput,
-} from "./cjk.js";
+} from "./core/zh-tokenizer.js";
 import { estimateCharsPerToken } from "./chunker.js";
 import { formatChunkHeader, parseMarkdownStructure } from "./core/markdown.js";
 import {

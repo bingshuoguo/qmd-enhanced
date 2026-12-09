@@ -13,7 +13,7 @@ import { escapeCSV, type OutputFormat } from "./formatter.js";
 import { loadConfig } from "../collections.js";
 import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";
 import { getDb, getActiveIndexName } from "./context.js";
-import { getPublishedDbZhDictSnapshot } from "../fts-index.js";
+import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
 import { renderFullPath, warnUnresolvedFullPaths } from "./commands/docs.js";
 import {
   parseVirtualPath,

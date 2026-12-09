@@ -27,7 +27,7 @@
  *     tokenizer versions across stores or dictionary updates.
  */
 
-import { openDatabase, type Database } from "./storage/db.js";
+import { openDatabase, type Database } from "./db.js";
 import {
   captureZhDictSnapshot,
   deserializeZhDictSnapshot,
@@ -37,8 +37,8 @@ import {
   tokenizeForIndex,
   type TokenizeDictInput,
   type ZhDictSnapshot,
-} from "./cjk.js";
-import { parseMarkdownStructure } from "./core/markdown.js";
+} from "../core/zh-tokenizer.js";
+import { parseMarkdownStructure } from "../core/markdown.js";
 
 // =============================================================================
 // Constants & Feature Detection

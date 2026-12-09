@@ -59,7 +59,7 @@ import {
   extractQueryTerms,
   tokenizeForIndex,
   type TokenizeDictInput,
-} from "./cjk.js";
+} from "./core/zh-tokenizer.js";
 import {
   documentsFtsExists,
   ensureDocumentsFtsSchema,
@@ -73,7 +73,7 @@ import {
   _setFtsRebuildBeforePublishHookForTesting,
   type FtsRefreshId,
   type FtsSchemaInfo,
-} from "./fts-index.js";
+} from "./storage/fts-index.js";
 import {
   FTS_BM25_WEIGHTS_SQL,
   attachFtsNegatives,

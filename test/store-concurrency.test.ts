@@ -87,7 +87,7 @@ function expectSchemaIntact(dbPath: string): void {
 
 describe("concurrent store initialization", () => {
   test("FTS table create is serialized (IF NOT EXISTS + BEGIN IMMEDIATE)", () => {
-    const ftsIndexSrc = readFileSync(join(projectRoot, "src", "fts-index.ts"), "utf8");
+    const ftsIndexSrc = readFileSync(join(projectRoot, "src", "storage", "fts-index.ts"), "utf8");
     const storeSrc = readFileSync(join(projectRoot, "src", "store.ts"), "utf8");
     const ddlIdx = ftsIndexSrc.indexOf("export function buildDocumentsFtsDdl(");
     const ensureIdx = ftsIndexSrc.indexOf("export function ensureDocumentsFtsSchema(");

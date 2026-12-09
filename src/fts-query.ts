@@ -24,7 +24,7 @@
 import {
   tokenizeHanQuery,
   type TokenizeDictInput,
-} from "./cjk.js";
+} from "./core/zh-tokenizer.js";
 import {
   containsCjk,
   containsHan,

@@ -25,7 +25,7 @@ import {
   syncConfigToDb,
 } from "../../store.js";
 import { isRemoteEmbedModel, RemoteEmbedder } from "../../runtime/remote-embed.js";
-import { readBoundedRegularDictFile, resolveZhDictPath } from "../../cjk.js";
+import { readBoundedRegularDictFile, resolveZhDictPath } from "../../core/zh-tokenizer.js";
 import { qmdHomedir } from "../../core/paths.js";
 import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";

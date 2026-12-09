@@ -18,7 +18,7 @@ import {
   readBoundedRegularDictFile,
   tokenizeForIndex,
   tokenizeHanQuery,
-} from "../src/cjk.js";
+} from "../src/core/zh-tokenizer.js";
 import { buildFTS5Query, parseFTS5Query } from "../src/fts-query.js";
 import {
   createStore,
