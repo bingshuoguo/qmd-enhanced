@@ -107,7 +107,7 @@ import { readFileSync, realpathSync, statSync, mkdirSync } from "node:fs";
 // Note: node:path resolve is not imported — we export our own cross-platform resolve()
 import fastGlob from "fast-glob";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { qmdHomedir, resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath } from "./core/paths.js";
+import { qmdHomedir, resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath, handelize } from "./core/paths.js";
 import {
   LlamaCpp,
   getDefaultLlamaCpp,
@@ -142,6 +142,23 @@ import {
   normalizeFullwidthAlnum,
   snapOffSurrogateBoundary,
 } from "./core/text.js";
+import {
+  type SearchResult,
+  type ExpandedQuery,
+  type DocumentResult,
+  type DocumentLookupError,
+  type MultiGetResult,
+  getDocid,
+  type RankedResult,
+  type DocumentExcludedByIgnore,
+} from "./core/results.js";
+import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain } from "./core/explain.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { handelize } from "./core/paths.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { type RRFContributionTrace, type RRFScoreTrace, type HybridQueryExplain } from "./core/explain.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { getDocid, type ExpandedQuery, type DocumentResult, type SearchResult, type RankedResult, type DocumentNotFound, type DocumentExcludedByIgnore, type DocumentLookupError, type MultiGetResult } from "./core/results.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { homedir, isAbsolutePath, normalizePathSeparators, getRelativePathFromPrefix, resolve, getPwd, getRealPath, isPathInsideDir, normalizeVirtualPath, parseVirtualPath, buildVirtualPath, isVirtualPath, type VirtualPath } from "./core/paths.js";
 
@@ -550,20 +567,6 @@ export const STRONG_SIGNAL_MIN_GAP = 0.15;
 // 40 keeps rank 31-40 visible to the reranker (matters for recall on broad queries).
 export const RERANK_CANDIDATE_LIMIT = 40;
 
-/**
- * A typed query expansion result. Decoupled from llm.ts internal Queryable —
- * same shape, but store.ts owns its own public API type.
- *
- * - lex: keyword variant → routes to FTS only
- * - vec: semantic variant → routes to vector only
- * - hyde: hypothetical document → routes to vector only
- */
-export type ExpandedQuery = {
-  type: 'lex' | 'vec' | 'hyde';
-  query: string;
-  /** Optional line number for error reporting (CLI parser) */
-  line?: number;
-};
 
 // =============================================================================
 // Production mode & default database path
@@ -2566,198 +2569,6 @@ export function createStore(dbPath?: string, options?: CreateStoreOptions): Stor
 
   return store;
 }
-
-// =============================================================================
-// Core Document Type
-// =============================================================================
-
-/**
- * Unified document result type with all metadata.
- * Body is optional - use getDocumentBody() to load it separately if needed.
- */
-export type DocumentResult = {
-  filepath: string;           // Full filesystem path
-  displayPath: string;        // Short display path (e.g., "docs/readme.md")
-  title: string;              // Document title (from first heading or filename)
-  context: string | null;     // Folder context description if configured
-  hash: string;               // Content hash for caching/change detection
-  docid: string;              // Short docid (first 6 chars of hash) for quick reference
-  collectionName: string;     // Parent collection name
-  modifiedAt: string;         // Last modification timestamp
-  bodyLength: number;         // Body length in bytes (useful before loading)
-  body?: string;              // Document body (optional, load with getDocumentBody)
-};
-
-/**
- * Extract short docid from a full hash (first 6 characters).
- */
-export function getDocid(hash: string): string {
-  return hash.slice(0, 6);
-}
-
-/**
- * Handelize a filename to be more token-friendly.
- * - Convert triple underscore `___` to `/` (folder separator)
- * - Replace sequences of non-word chars (except /) with single dash
- * - Remove leading/trailing dashes from path segments
- * - Preserve folder structure (a/b/c/d.md stays structured)
- * - Preserve file extension
- * - Preserve original case (important for case-sensitive filesystems)
- */
-/** Replace emoji/symbol codepoints with their hex representation (e.g. 🐘 → 1f418) */
-function emojiToHex(str: string): string {
-  return str.replace(/(?:\p{So}\p{Mn}?|\p{Sk})+/gu, (run) => {
-    // Split the run into individual emoji and convert each to hex, dash-separated
-    return [...run].filter(c => /\p{So}|\p{Sk}/u.test(c))
-      .map(c => c.codePointAt(0)!.toString(16)).join('-');
-  });
-}
-
-export function handelize(path: string): string {
-  if (!path || path.trim() === '') {
-    throw new Error('handelize: path cannot be empty');
-  }
-
-  // Allow route-style "$" filenames while still rejecting paths with no usable content.
-  // Emoji (\p{So}) counts as valid content — they get converted to hex codepoints below.
-  const segments = path.split('/').filter(Boolean);
-  const lastSegment = segments[segments.length - 1] || '';
-  const filenameWithoutExt = lastSegment.replace(/\.[^.]+$/, '');
-  const hasValidContent = /[\p{L}\p{N}\p{So}\p{Sk}$]/u.test(filenameWithoutExt);
-  if (!hasValidContent) {
-    throw new Error(`handelize: path "${path}" has no valid filename content`);
-  }
-
-  const result = path
-    .replace(/___/g, '/')       // Triple underscore becomes folder separator
-    .split('/')
-    .map((segment, idx, arr) => {
-      const isLastSegment = idx === arr.length - 1;
-
-      // Convert emoji to hex codepoints before cleaning
-      segment = emojiToHex(segment);
-
-      if (isLastSegment) {
-        // For the filename (last segment), preserve the extension
-        const extMatch = segment.match(/(\.[a-z0-9]+)$/i);
-        const ext = extMatch ? extMatch[1] : '';
-        const nameWithoutExt = ext ? segment.slice(0, -ext.length) : segment;
-
-        const cleanedName = nameWithoutExt
-          .replace(/[^\p{L}\p{N}$]+/gu, '-')  // Keep letters, numbers, "$"; dash-separate rest (including dots)
-          .replace(/^-+|-+$/g, ''); // Remove leading/trailing dashes
-
-        return cleanedName + ext;
-      } else {
-        // For directories, just clean normally
-        return segment
-          .replace(/[^\p{L}\p{N}$]+/gu, '-')
-          .replace(/^-+|-+$/g, '');
-      }
-    })
-    .filter(Boolean)
-    .join('/');
-
-  if (!result) {
-    throw new Error(`handelize: path "${path}" resulted in empty string after processing`);
-  }
-
-  return result;
-}
-
-/**
- * Search result extends DocumentResult with score and source info
- */
-export type SearchResult = DocumentResult & {
-  metadata: DocumentMetadata;
-  score: number;              // Relevance score (0-1)
-  source: "fts" | "vec";      // Search source (full-text or vector)
-  chunkPos?: number;          // Character position of matching chunk (for vector search)
-};
-
-/**
- * Ranked result for RRF fusion (simplified, used internally)
- */
-export type RankedResult = {
-  file: string;
-  displayPath: string;
-  title: string;
-  body: string;
-  score: number;
-};
-
-export type RRFContributionTrace = {
-  listIndex: number;
-  source: "fts" | "vec";
-  queryType: "original" | "lex" | "vec" | "hyde";
-  query: string;
-  rank: number;            // 1-indexed rank within list
-  weight: number;
-  backendScore: number;    // Backend-normalized score before fusion
-  rrfContribution: number; // weight / (k + rank)
-};
-
-export type RRFScoreTrace = {
-  contributions: RRFContributionTrace[];
-  baseScore: number;       // Sum of reciprocal-rank contributions
-  topRank: number;         // Best (lowest) rank seen across lists
-  topRankBonus: number;    // +0.05 for rank 1, +0.02 for rank 2-3
-  totalScore: number;      // baseScore + topRankBonus
-};
-
-export type HybridQueryExplain = {
-  fusionMode?: "rrf" | "convex";
-  ftsScores: number[];
-  vectorScores: number[];
-  rrf: {
-    rank: number;          // Rank after fusion (1-indexed)
-    positionScore: number; // Position term: 1/(k + rank) when reranked, 1/rank without rerank
-    baseScore: number;
-    topRankBonus: number;
-    totalScore: number;
-    contributions: RRFContributionTrace[];
-  };
-  convex?: {
-    vecNorm: number;
-    ftsNorm: number;
-    wFts: number;
-    totalScore: number;
-  };
-  rerankScore: number;
-  rerankRank: number;      // Rank by reranker score (1-indexed, ties broken by fusion rank; 0 without rerank)
-  blendedScore: number;    // Normalized rank fusion score in (0, 1]
-};
-
-/**
- * Error result when document is not found
- */
-export type DocumentNotFound = {
-  error: "not_found";
-  query: string;
-  similarFiles: string[];
-};
-
-export type DocumentExcludedByIgnore = {
-  error: "excluded_by_ignore";
-  query: string;
-  collection: string;
-  path: string;
-  rule: string;
-};
-
-export type DocumentLookupError = DocumentNotFound | DocumentExcludedByIgnore;
-
-/**
- * Result from multi-get operations
- */
-export type MultiGetResult = {
-  doc: DocumentResult;
-  skipped: false;
-} | {
-  doc: Pick<DocumentResult, "filepath" | "displayPath">;
-  skipped: true;
-  skipReason: string;
-};
 
 export type CollectionInfo = {
   name: string;

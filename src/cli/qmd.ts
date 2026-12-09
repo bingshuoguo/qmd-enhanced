@@ -31,7 +31,6 @@ import {
   type VectorTableLayout,
   getCollectionsWithoutContext,
   getTopLevelPathsWithoutContext,
-  handelize,
   DEFAULT_MULTI_GET_MAX_BYTES,
   type ReindexResult,
 } from "../store.js";
@@ -110,6 +109,7 @@ import {
   getPwd,
   getRealPath,
   resolve,
+  handelize,
 } from "../core/paths.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";

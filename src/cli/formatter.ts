@@ -6,7 +6,7 @@
  */
 
 import { extractSnippet } from "../store.js";
-import type { SearchResult, MultiGetResult, DocumentResult } from "../store.js";
+import { type SearchResult, type MultiGetResult, type DocumentResult } from "../core/results.js";
 
 // =============================================================================
 // Types

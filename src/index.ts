@@ -54,17 +54,9 @@ import {
   deleteInactiveDocuments,
   clearAllEmbeddings,
   type Store as InternalStore,
-  type DocumentResult,
-  type DocumentNotFound,
-  type DocumentExcludedByIgnore,
-  type DocumentLookupError,
-  type SearchResult,
   type HybridQueryResult,
   type HybridQueryOptions,
-  type HybridQueryExplain,
-  type ExpandedQuery,
   type StructuredSearchOptions,
-  type MultiGetResult,
   type IndexStatus,
   type IndexHealthInfo,
   type SearchHooks,
@@ -130,6 +122,18 @@ import {
   type ContextMap,
 } from "./collections.js";
 import { resolveEmbedModel } from "./core/model-presets.js";
+import {
+  type DocumentResult,
+  type DocumentNotFound,
+  type DocumentExcludedByIgnore,
+  type DocumentLookupError,
+  type SearchResult,
+  type ExpandedQuery,
+  type MultiGetResult,
+} from "./core/results.js";
+import {
+  type HybridQueryExplain,
+} from "./core/explain.js";
 
 // Re-export types for SDK consumers
 export type {

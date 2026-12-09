@@ -5,7 +5,6 @@ import {
   extractSnippet,
   resolveVirtualPath,
   addLineNumbers,
-  type HybridQueryExplain,
   type ChunkStrategy,
 } from "../store.js";
 import type { DocumentMetadata } from "../core/metadata.js";
@@ -20,6 +19,9 @@ import {
   parseVirtualPath,
   buildVirtualPath,
 } from "../core/paths.js";
+import {
+  type HybridQueryExplain,
+} from "../core/explain.js";
 
 export type OutputOptions = {
   format: OutputFormat;

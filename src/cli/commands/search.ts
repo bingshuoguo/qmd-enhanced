@@ -8,7 +8,6 @@ import {
   hybridQuery,
   vectorSearchQuery,
   structuredSearch,
-  type ExpandedQuery,
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
 } from "../../store.js";
@@ -24,6 +23,9 @@ import { getCollection as getCollectionFromYaml, getDefaultCollectionNames } fro
 import { c, progress, formatMs } from "../term.js";
 import { getStore, getDb, closeDb, resolveEmbedModelForCli } from "../context.js";
 import { type OutputOptions, printEmptySearchResults, outputResults } from "../output.js";
+import {
+  type ExpandedQuery,
+} from "../../core/results.js";
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {
