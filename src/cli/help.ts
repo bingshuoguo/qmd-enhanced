@@ -3,9 +3,9 @@
 import { fileURLToPath } from "url";
 import { dirname, resolve as pathResolve } from "path";
 import { readFileSync } from "fs";
-import { resolve } from "../store.js";
 import { resolveCommit } from "./version.js";
 import { getDbPath } from "./context.js";
+import { resolve } from "../core/paths.js";
 
 export function showSkillsHelp(): void {
   console.log("Usage: qmde skills <list|get|path> [options]");

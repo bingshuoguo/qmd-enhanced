@@ -7,9 +7,6 @@ import {
   findDocument,
   resolveCommaListName,
   matchFilesByGlob,
-  parseVirtualPath,
-  buildVirtualPath,
-  isVirtualPath,
   isDocid,
   resolveVirtualPath,
   getDocumentHash,
@@ -27,6 +24,11 @@ import {
 } from "../../collections.js";
 import { c, formatBytes } from "../term.js";
 import { getDb, closeDb, setIndexName } from "../context.js";
+import {
+  parseVirtualPath,
+  buildVirtualPath,
+  isVirtualPath,
+} from "../../core/paths.js";
 
 // Compute unique display path for a document
 // Always include at least parent folder + filename, add more parent dirs until unique

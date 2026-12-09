@@ -4,18 +4,12 @@ import type { Database } from "../../db.js";
 import { join as pathJoin, resolve as pathResolve } from "path";
 import { realpathSync, existsSync, mkdirSync } from "fs";
 import {
-  getPwd,
-  getRealPath,
-  homedir,
-  resolve,
   listCollections,
   removeCollection,
   deleteStoreCollection,
   hasCollectionIndexState,
   assertRenameTargetAvailable,
   reconcilePublishedRename,
-  parseVirtualPath,
-  isVirtualPath,
   DEFAULT_GLOB,
   createStore,
   syncConfigToDb,
@@ -65,6 +59,14 @@ import {
 } from "./search.js";
 import { indexFiles } from "./indexing.js";
 import { resolveModels, parseLanguagePreset, defaultEmbedModelForLang, type LanguagePreset } from "../../core/model-presets.js";
+import {
+  getPwd,
+  getRealPath,
+  homedir,
+  resolve,
+  parseVirtualPath,
+  isVirtualPath,
+} from "../../core/paths.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {

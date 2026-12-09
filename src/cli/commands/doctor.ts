@@ -5,7 +5,6 @@ import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.j
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
 import {
-  homedir,
   listCollections,
   getHashesNeedingEmbedding,
   getEmbeddingVectorSamples,
@@ -61,6 +60,9 @@ import {
 } from "../context.js";
 import { readPackageJson } from "../help.js";
 import { getEmbedModelDisplayAlias } from "../../core/model-presets.js";
+import {
+  homedir,
+} from "../../core/paths.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

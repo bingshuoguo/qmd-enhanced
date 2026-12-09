@@ -1,6 +1,6 @@
 // Terminal output helpers: colors, cursor, OSC progress, and time/byte formatting.
 
-import { homedir } from "../store.js";
+import { homedir } from "../core/paths.js";
 
 // Terminal colors (respects NO_COLOR env)
 const useColor = !process.env.NO_COLOR && process.stdout.isTTY;

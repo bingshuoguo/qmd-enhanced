@@ -3,8 +3,6 @@
 import { existsSync } from "fs";
 import {
   extractSnippet,
-  parseVirtualPath,
-  buildVirtualPath,
   resolveVirtualPath,
   addLineNumbers,
   type HybridQueryExplain,
@@ -18,6 +16,10 @@ import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";
 import { getDb, getActiveIndexName } from "./context.js";
 import { getPublishedDbZhDictSnapshot } from "../fts-index.js";
 import { renderFullPath, warnUnresolvedFullPaths } from "./commands/docs.js";
+import {
+  parseVirtualPath,
+  buildVirtualPath,
+} from "../core/paths.js";
 
 export type OutputOptions = {
   format: OutputFormat;

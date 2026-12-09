@@ -7,10 +7,6 @@ import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../embed-lock.js";
 import { readFileSync, statSync } from "fs";
 import {
-  getPwd,
-  getRealPath,
-  isPathInsideDir,
-  resolve,
   listCollections,
   getHashesNeedingEmbedding,
   hashContentSync,
@@ -46,6 +42,12 @@ import { resolveLocalConfigTrust } from "../config-trust.js";
 import { getStore, getDb, closeDb, resolveEmbedModelForCli } from "../context.js";
 import { formatCount, shortModelName } from "./doctor.js";
 import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
+import {
+  getPwd,
+  getRealPath,
+  isPathInsideDir,
+  resolve,
+} from "../../core/paths.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).
