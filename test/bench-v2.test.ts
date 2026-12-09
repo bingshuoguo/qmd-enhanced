@@ -407,11 +407,7 @@ describe("v2 runner artifacts", () => {
     ] as const) {
       store.db.prepare("INSERT INTO content (hash, doc, created_at) VALUES (?, ?, ?)")
         .run(hashValue, `# ${path}`, now);
-      store.db.prepare(`
-        INSERT INTO documents
-          (collection, path, title, hash, created_at, modified_at, active)
-        VALUES (?, ?, ?, ?, ?, ?, 1)
-      `).run("qmd-expansion-scifact-v1", path, path, hashValue, now, now);
+      store.insertDocument("qmd-expansion-scifact-v1", path, path, hashValue, now, now);
       insertEmbedding(store.db, hashValue, 0, 0, new Float32Array([byte]), "test-embedding", now, 1, "fingerprint");
     }
     try {

@@ -79,6 +79,7 @@ import { getDocument, multiGet, listFiles } from "./commands/docs.js";
 import type { OutputOptions } from "./output.js";
 import { showSkill, outputSkillsJson, runSkillsCommand, installSkill } from "./commands/skills.js";
 import { showStatus, showDoctor } from "./commands/doctor.js";
+import { runConfigCommand } from "./commands/config.js";
 import {
   resolveCollectionFilter,
   parseCliMetadataFilter,
@@ -264,6 +265,8 @@ function parseCLI() {
       "check-index": { type: "boolean" },
       // Chunking options
       "chunk-strategy": { type: "string" },  // "regex" (default) or "auto" (AST for code files)
+      // Language preset option (init --lang en|zh|multi)
+      lang: { type: "string" },
       // MCP HTTP transport options
       http: { type: "boolean" },
       daemon: { type: "boolean" },
@@ -584,7 +587,8 @@ if (isMain) {
             console.error(`Collection not found: ${name}`);
             process.exit(1);
           }
-          const mayRefreshTrust = !collectSensitiveSnapshot().processors?.length || localConfigIsFullyTrusted();
+          const snap = collectSensitiveSnapshot();
+          const mayRefreshTrust = (!snap.processors?.length && !snap.zhDict) || localConfigIsFullyTrusted();
           updateCollectionSettings(name, { update: cmd });
           // The user just typed this command, so it needs no separate approval;
           // re-record so the digest covers the new hook set (#886).
@@ -697,7 +701,15 @@ if (isMain) {
 
     case "init":
       try {
-        initLocalIndex();
+        initLocalIndex(typeof cli.values.lang === "string" ? cli.values.lang : undefined);
+      } catch (error) {
+        exitWithError(error);
+      }
+      break;
+
+    case "config":
+      try {
+        runConfigCommand(cli.args);
       } catch (error) {
         exitWithError(error);
       }

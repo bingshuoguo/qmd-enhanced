@@ -62,7 +62,7 @@ describe("buildFTS5Query (stopword & prefix rules)", () => {
   test("preserves quoted phrases and CJK terms intact while filtering outer stopwords", () => {
     expect(buildFTS5Query('"step by step" in the browser')).toBe('"step by step" AND "browser"*');
     expect(buildFTS5Query('"the and or"')).toBe('"the and or"');
-    expect(buildFTS5Query("vector 关键词 in the")).toBe('"vector"* AND "关 键 词"');
+    expect(buildFTS5Query("vector 关键词 in the")).toBe('"vector"* AND "关键词"');
   });
 
   test("never drops negated terms and applies exact matching to short/stop/contraction negations", () => {

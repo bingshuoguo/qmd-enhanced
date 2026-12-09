@@ -296,9 +296,23 @@ Models auto-download from Hugging Face on first use and cache in `~/.cache/qmd/m
 | **Rerank** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **Generate (Expansion)** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual/CJK corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts).
+Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). For Chinese, use the `lang` preset described below. Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts).
 
 Remote models are optional: `models.embed` accepts an OpenAI-compatible API-base URI and `models.rerank` accepts `typesafe:<model>`; see [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional). The benchmark numbers above were measured with the local defaults.
+
+### Chinese Markdown Retrieval
+
+For Chinese or bilingual notes, switch the language preset and rebuild vectors:
+
+```sh
+qmde config set lang zh      # or `multi` for mixed Chinese/English repos
+qmde embed -f                # re-embed with Qwen3-Embedding-0.6B
+```
+
+- **BM25**: Han text is segmented with jieba (built-in technical dictionary plus an optional `zh_dict`) into a 4-column FTS5 index (`filepath`, `title`, `headings`, `body`). Han queries are scored by term-coverage-boosted BM25; quoted phrases are verified in order.
+- **Chunking**: Markdown is chunked in token space along headings and fences; each chunk carries its heading path.
+- **Hybrid**: CJK queries skip the English query-expansion model and fuse vector and BM25 scores (`0.85` / `0.15`, BM25 `0.20` when the query has exact identifiers or quoted phrases).
+- **Custom dictionary**: `qmde config set zh-dict ~/dict.txt` (jieba user-dict lines `word [freq] [tag]`, `#` comments, max 4 MiB). The FTS index rebuilds automatically when the dictionary changes. A `zh_dict` in a checked-in `.qmd` config is ignored until `qmde trust`.
 
 ---
 
@@ -396,8 +410,18 @@ qmde multi-get "journals/2025-*.md" -l 80 --max-bytes 20480
 
 qmde status                               # Index health, collections, metadata coverage
 qmde doctor                               # Check runtime, sqlite-vec, fingerprints, GPU probe
-qmde init                                 # Create a project-local index in current directory
+qmde init [--lang en|zh|multi]            # Create a project-local index in current directory
 qmde cleanup                              # Vacuum caches/orphans and repack vector partitions
+```
+
+### Language & Dictionary Config
+
+```sh
+qmde config show                          # Active lang, models, zh_dict, FTS schema/signature
+qmde config set lang zh                   # en | zh | multi (sets the recommended embed model)
+qmde config set embed qwen3-0.6b          # Alias (default, gemma-300m, qwen3-0.6b) or model URI
+qmde config set zh-dict ~/dict.txt        # Custom jieba dictionary
+qmde config unset zh-dict                 # Back to the built-in dictionary
 ```
 
 ### Benchmarking (Canonical Qrels v2)
@@ -438,6 +462,8 @@ See [docs/guides/configuration.md](https://github.com/bingshuoguo/qmd-enhanced/b
 ```yaml
 global_context: "Personal knowledge base"
 editor_uri: "vscode://file/{path}:{line}"   # Optional terminal hyperlink template
+lang: zh                                     # Optional preset: en | zh | multi
+zh_dict: /Users/you/dict.txt                 # Optional custom jieba dictionary
 
 models:                                      # Optional per-role GGUF overrides
   embed: "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf"
@@ -463,6 +489,8 @@ Stores `collections`, `path_contexts`, `documents`, `documents_fts` (FTS5), `con
 | `XDG_CONFIG_HOME` / `XDG_CACHE_HOME` | `~/.config` / `~/.cache` | Base directories for `index.yml` and `index.sqlite` |
 | `QMD_CONFIG_DIR` | unset | Override config directory outright (takes precedence over `XDG_CONFIG_HOME`) |
 | `QMD_EMBED_MODEL` | EmbeddingGemma-300M | Override embedding GGUF URI |
+| `QMD_ZH_DICT_PATH` | unset | Custom jieba dictionary; overrides `zh_dict` |
+| `QMD_HYBRID_ZH_FTS_WEIGHT` | `0.15` / `0.20` | Fixed BM25 weight (0–1) for Chinese vector/BM25 score fusion |
 | `QMD_LLAMA_GPU` | `auto` | Force llama.cpp GPU backend (`metal`, `vulkan`, `cuda`) or `false` |
 | `QMD_FORCE_CPU` | unset | Set `1`/`true` to force CPU before GPU probing (same as `--no-gpu`) |
 | `QMD_EMBED_PARALLELISM` | auto | Context parallelism (`1`–`8`) for embedding/reranking |

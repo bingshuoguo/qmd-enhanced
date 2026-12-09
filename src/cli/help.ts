@@ -46,7 +46,8 @@ export function showHelp(): void {
   console.log("  qmde ls [collection[/path]]                   - Inspect indexed files");
   console.log("");
   console.log("Maintenance:");
-  console.log("  qmde init                      - Create a project-local .qmd index");
+  console.log("  qmde init [--lang en|zh|multi] - Create a project-local .qmd index");
+  console.log("  qmde config show|set|unset     - Manage language preset, embedding model alias, and zh-dict");
   console.log("  qmde status                    - View index + collection health");
   console.log("  qmde update [--pull]           - Re-index collections (optionally git pull first)");
   console.log("  qmde trust [list|revoke]       - Approve a checked-in .qmd config's hooks/paths/models");

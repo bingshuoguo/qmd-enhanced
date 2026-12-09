@@ -27,7 +27,7 @@ import type { Database } from "../src/db.js";
 import { createStore, _setFtsRebuildBeforePublishHookForTesting } from "../src/store.js";
 import type { CollectionConfig } from "../src/collections.js";
 
-const FTS_CJK_NORMALIZED_VERSION = "1";
+const FTS_CJK_NORMALIZED_VERSION = "2";
 
 let testDir: string;
 let dbPath: string;
@@ -310,6 +310,65 @@ describe("CJK FTS rebuild — concurrent writer during the shadow build", () => 
       expect(ftsRowCount(reopened.db)).toBe(DOC_COUNT);
     } finally {
       reopened.close();
+    }
+  });
+
+  test("a populated 3-column FTS index stays searchable before publish and survives a failed upgrade", () => {
+    {
+      const seed = openDatabase(dbPath);
+      createBaseSchema(seed);
+      seedDocument(seed, {
+        id: 1,
+        collection: "c",
+        path: "live.md",
+        title: "Live Doc",
+        body: "# Live Doc\n\nsurvivorneedle must stay searchable throughout upgrade",
+      });
+      // Populate the legacy 3-column live FTS table (as in a pre-v2 database)
+      seed.prepare(
+        `INSERT INTO documents_fts(rowid, filepath, title, body) VALUES (?, ?, ?, ?)`
+      ).run(1, "c/live.md", "Live Doc", "# Live Doc\n\nsurvivorneedle must stay searchable throughout upgrade");
+      seed.close();
+    }
+
+    let prePublishHits = 0;
+    _setFtsRebuildBeforePublishHookForTesting(() => {
+      // Another reader opens the live DB while the shadow build finished but
+      // before the final BEGIN IMMEDIATE swap commits.
+      const reader = openDatabase(dbPath);
+      try {
+        const rows = reader.prepare(
+          `SELECT rowid FROM documents_fts WHERE documents_fts MATCH 'survivorneedle'`
+        ).all();
+        prePublishHits = rows.length;
+      } finally {
+        reader.close();
+      }
+      throw new Error("simulated crash before publish");
+    });
+
+    expect(() => createStore(dbPath)).toThrow("simulated crash before publish");
+    expect(prePublishHits).toBe(1);
+
+    // After the failed upgrade, the live 3-column FTS table is still intact and searchable
+    const afterFailure = openDatabase(dbPath);
+    try {
+      const rows = afterFailure.prepare(
+        `SELECT rowid FROM documents_fts WHERE documents_fts MATCH 'survivorneedle'`
+      ).all();
+      expect(rows).toHaveLength(1);
+      expect(leftoverRebuildTables(afterFailure)).toEqual([]);
+    } finally {
+      afterFailure.close();
+    }
+
+    // A subsequent healthy open completes the atomic upgrade to 4-column FTS
+    _setFtsRebuildBeforePublishHookForTesting(null);
+    const recovered = createStore(dbPath);
+    try {
+      expect(recovered.searchFTS("survivorneedle", 10).map(r => r.displayPath)).toEqual(["c/live.md"]);
+    } finally {
+      recovered.close();
     }
   });
 });

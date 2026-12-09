@@ -3261,8 +3261,11 @@ describe("Reindex Collection", () => {
     expect(vectorCount.count).toBe(1);
 
     const ftsRows = store.db.prepare(`
-      SELECT rowid, filepath FROM documents_fts WHERE filepath = ?
-    `).all("docs/readme.md") as { rowid: number; filepath: string }[];
+      SELECT f.rowid AS rowid, d.collection || '/' || d.path AS filepath
+      FROM documents_fts f
+      JOIN documents d ON d.id = f.rowid
+      WHERE documents_fts MATCH 'filepath:readme'
+    `).all() as { rowid: number; filepath: string }[];
     expect(ftsRows).toEqual([
       { rowid: expect.any(Number), filepath: "docs/readme.md" }
     ]);
@@ -6072,7 +6075,7 @@ describe("Embedding batching", () => {
     try {
       await insertTestDocument(db, "docs", {
         name: "long-doc",
-        body: "# Long doc\n\n" + "partial embedding regression ".repeat(260),
+        body: "# Long doc\n\n" + "partial embedding regression ".repeat(600),
       });
 
       const result = await generateEmbeddings(store);

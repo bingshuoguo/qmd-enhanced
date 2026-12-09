@@ -235,8 +235,12 @@ function publishSource(db: Database, collection: string, source: string, verdict
       } else {
         id = existing.id;
         if (existing.hash !== hash || !existing.active) {
+          // Reactivate before updateDocument() so rebuildDocumentFTS() sees active = 1
+          // and indexes the revived output through the full 4-column CJK pipeline.
+          if (!existing.active) {
+            db.prepare("UPDATE documents SET active = 1 WHERE id = ?").run(id);
+          }
           updateDocument(db, id, title, hash, verdict.modifiedAt);
-          db.prepare("UPDATE documents SET active = 1 WHERE id = ?").run(id);
           counts.updated++;
         } else if (existing.title !== title) {
           updateDocumentTitle(db, id, title, verdict.modifiedAt);

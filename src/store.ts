@@ -55,6 +55,53 @@ import {
   runStoreMigrations,
   type VectorMigrationProgress,
 } from "./store-migrations.js";
+import {
+  containsCjk,
+  extractQueryTerms,
+  normalizeFullwidthAlnum,
+  tokenizeForIndex,
+  type TokenizeDictInput,
+} from "./cjk.js";
+import {
+  documentsFtsExists,
+  ensureDocumentsFtsSchema,
+  getPublishedDbZhDictSnapshot,
+  inspectDocumentsFtsSchema,
+  installFtsSyncTriggers,
+  rebuildDocumentFTS,
+  rebuildFTSForTokenizerSignature,
+  refreshFtsRowsFromDocuments,
+  supportsContentlessDelete,
+  _setFtsRebuildBeforePublishHookForTesting,
+  type FtsRefreshId,
+  type FtsSchemaInfo,
+} from "./fts-index.js";
+import {
+  FTS_BM25_WEIGHTS_SQL,
+  attachFtsNegatives,
+  buildFTS5Query,
+  executeFtsScoring,
+  normalizeBm25Score,
+  parseFTS5Query,
+  sanitizeFTS5Term,
+  type FtsSearchMeta,
+} from "./fts-query.js";
+import {
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+  chunkDocumentByTokensStructured,
+  estimateCharsPerToken,
+  type TokenChunk,
+} from "./chunker.js";
+import {
+  ZH_TWO_WAY_PER_LIST_LIMIT,
+  computeHybridRrfWeights,
+  fuseConvexTwoWay,
+  selectBestChunkForRerank,
+  shouldSkipExpansionForQuery,
+  shouldUseConvexFusion,
+  type ConvexTrace,
+} from "./hybrid-fusion.js";
 import type { Database, SQLiteValue } from "./db.js";
 import picomatch from "picomatch";
 import { createHash } from "crypto";
@@ -184,16 +231,23 @@ export const CHUNK_OVERLAP_CHARS = CHUNK_OVERLAP_TOKENS * 4;  // 540 chars
 export const CHUNK_WINDOW_TOKENS = 200;
 export const CHUNK_WINDOW_CHARS = CHUNK_WINDOW_TOKENS * 4;  // 800 chars
 
+export { CHUNKER_VERSION, CHUNK_HEADER_VERSION, estimateCharsPerToken, type TokenChunk };
+
 export function getEmbeddingFingerprint(model: string = DEFAULT_EMBED_MODEL): string {
-  const significant = [
+  const isRemote = model.startsWith("remote-openai:");
+  const parts = [
     `model:${model}`,
     `query:${formatQueryForEmbedding(EMBED_FINGERPRINT_PROBE_QUERY, model)}`,
     `doc:${formatDocForEmbedding(EMBED_FINGERPRINT_PROBE_DOC, EMBED_FINGERPRINT_PROBE_TITLE, model)}`,
     `chunk_tokens:${CHUNK_SIZE_TOKENS}`,
     `chunk_overlap_tokens:${CHUNK_OVERLAP_TOKENS}`,
-  ].join("\n");
-  const digest = createHash("sha256").update(significant).digest("hex");
-  return model.startsWith("remote-openai:") ? digest : digest.slice(0, 6);
+  ];
+  if (!isRemote) {
+    parts.push(`chunker_v:${CHUNKER_VERSION}`);
+    parts.push(`chunk_header_v:${CHUNK_HEADER_VERSION}`);
+  }
+  const digest = createHash("sha256").update(parts.join("\n")).digest("hex");
+  return isRemote ? digest : digest.slice(0, 6);
 }
 
 /**
@@ -252,7 +306,9 @@ export const BREAK_PATTERNS: [RegExp, number, string][] = [
  * Returns sorted array of break points with higher-scoring patterns taking precedence
  * when multiple patterns match the same position.
  */
-export function scanBreakPoints(text: string): BreakPoint[] {
+const ZH_SENTENCE_BREAK_PATTERN = /[。！？；]+(?:[”’」』）】》])?/g;
+
+function scanBreakPointsInternal(text: string, includeZhSentenceBreaks: boolean): BreakPoint[] {
   const points: BreakPoint[] = [];
   const seen = new Map<number, BreakPoint>();  // pos -> best break point at that pos
 
@@ -268,11 +324,43 @@ export function scanBreakPoints(text: string): BreakPoint[] {
     }
   }
 
+  if (includeZhSentenceBreaks) {
+    // Chinese sentence-ending punctuation breaks *after* the punctuation mark
+    for (const match of text.matchAll(ZH_SENTENCE_BREAK_PATTERN)) {
+      const pos = match.index! + match[0].length;
+      if (pos >= text.length) continue;
+      const existing = seen.get(pos);
+      if (!existing || 8 > existing.score) {
+        seen.set(pos, { pos, score: 8, type: "zh_sentence" });
+      }
+    }
+  }
+
   // Convert to array and sort by position
   for (const bp of seen.values()) {
     points.push(bp);
   }
   return points.sort((a, b) => a.pos - b.pos);
+}
+
+export function scanBreakPoints(text: string): BreakPoint[] {
+  return scanBreakPointsInternal(text, true);
+}
+
+/**
+ * Legacy v1 character chunker (without v2 Chinese sentence breakpoints)
+ * strictly reserved for `remote-openai:` so existing remote embedding
+ * fingerprints keep byte-identical chunk boundaries.
+ */
+function chunkDocumentLegacyV1(
+  content: string,
+  maxChars: number = CHUNK_SIZE_CHARS,
+  overlapChars: number = CHUNK_OVERLAP_CHARS,
+  windowChars: number = CHUNK_WINDOW_CHARS,
+): { text: string; pos: number }[] {
+  const breakPoints = scanBreakPointsInternal(content, false);
+  const codeFences = findCodeFences(content);
+  return chunkDocumentWithBreakPoints(content, breakPoints, codeFences, maxChars, overlapChars, windowChars);
 }
 
 /**
@@ -932,89 +1020,22 @@ export function verifySqliteVecLoaded(db: Database): void {
 
 let _sqliteVecAvailable: boolean | null = null;
 
-const CJK_CHAR_PATTERN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const CJK_RUN_PATTERN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
-const FTS_CJK_NORMALIZED_VERSION = "1";
-
 /**
- * FTS5's unicode61 tokenizer does not segment CJK text into searchable words.
- * Normalize CJK runs by spacing every character so exact CJK queries can be
- * translated into phrase queries while Latin text keeps the default tokenizer.
+ * Segment CJK text for FTS5 indexing (delegates to `src/cjk.ts:tokenizeForIndex`).
+ * Pure Latin/code text passes through untouched so `porter unicode61` keeps
+ * exact identifier and stemming semantics.
  */
 export function normalizeCjkForFTS(text: string): string {
-  return text.replace(CJK_RUN_PATTERN, run => ` ${Array.from(run).join(' ')} `);
+  return tokenizeForIndex(text);
 }
 
-function containsCjk(text: string): boolean {
-  return CJK_CHAR_PATTERN.test(text);
-}
-
-function sanitizeFTS5Phrase(phrase: string): string {
-  // A quoted phrase is matched against tokens the porter unicode61 tokenizer
-  // produced, and that tokenizer splits document text on every separator.
-  // Deleting the separators here instead would collapse "1.0.21" to "1021" and
-  // "PIO-1384" to "pio1384", tokens no document holds, so the query returns
-  // nothing with no error (#757 for dots, #916 for the rest). Split on the same
-  // separators the tokenizer does and emit the parts as adjacent phrase terms.
-  return normalizeCjkForFTS(phrase)
-    .split(/\s+/)
-    .flatMap(t => splitFTS5CompoundTerm(t))
-    .join(' ');
-}
-
-// FTS sync triggers keep documents_fts current for callers that write directly
-// to documents (production indexing rebuilds FTS in TypeScript to normalize CJK
-// first). The bodies use DROP+CREATE rather than CREATE IF NOT EXISTS so a
-// changed body propagates to existing databases. DROP and CREATE are separate
-// autocommit statements, so concurrent opens of one database interleave across
-// connections (A drops, B drops, A creates, B creates -> "trigger already
-// exists"); busy_timeout serializes individual statements but not the pair.
-// runStoreMigrations gates the work behind PRAGMA user_version and applies it
-// inside one IMMEDIATE transaction: the DROP+CREATE pair is atomic across
-// connections, and a double-checked read skips it once any process has
-// stamped the version. Bump FTS_SYNC_TRIGGERS_VERSION when a trigger body
-// changes so existing databases reinstall it on the next open.
-function installFtsSyncTriggers(db: Database): void {
-  db.exec(`DROP TRIGGER IF EXISTS documents_ai`);
-  db.exec(`
-    CREATE TRIGGER documents_ai AFTER INSERT ON documents
-    WHEN new.active = 1
-    BEGIN
-      INSERT INTO documents_fts(rowid, filepath, title, body)
-      SELECT
-        new.id,
-        new.collection || '/' || new.path,
-        new.title,
-        (SELECT doc FROM content WHERE hash = new.hash)
-      WHERE new.active = 1;
-    END
-  `);
-
-  db.exec(`DROP TRIGGER IF EXISTS documents_ad`);
-  db.exec(`
-    CREATE TRIGGER documents_ad AFTER DELETE ON documents BEGIN
-      DELETE FROM documents_fts WHERE rowid = old.id;
-    END
-  `);
-
-  db.exec(`DROP TRIGGER IF EXISTS documents_au`);
-  db.exec(`
-    CREATE TRIGGER documents_au AFTER UPDATE ON documents
-    BEGIN
-      -- Delete from FTS if no longer active
-      DELETE FROM documents_fts WHERE rowid = old.id AND new.active = 0;
-
-      -- Update FTS if still/newly active
-      INSERT OR REPLACE INTO documents_fts(rowid, filepath, title, body)
-      SELECT
-        new.id,
-        new.collection || '/' || new.path,
-        new.title,
-        (SELECT doc FROM content WHERE hash = new.hash)
-      WHERE new.active = 1;
-    END
-  `);
-}
+export {
+  _setFtsRebuildBeforePublishHookForTesting,
+  rebuildDocumentFTS,
+  inspectDocumentsFtsSchema,
+  supportsContentlessDelete,
+  type FtsSchemaInfo,
+};
 
 /** Progress of the one-time vector layout upgrade, on stderr. */
 function vectorMigrationReporter(): (progress: VectorMigrationProgress) => void {
@@ -1037,333 +1058,22 @@ function vectorMigrationReporter(): (progress: VectorMigrationProgress) => void 
   };
 }
 
-/**
- * True when documents_fts is the current standalone (filepath, title, body)
- * table. Older schemas used fts5(name, body, content='documents'), and
- * CREATE VIRTUAL TABLE IF NOT EXISTS will not replace them. A CJK rebuild
- * then runs `DELETE FROM documents_fts`, which FTS5 compiles against the
- * external content table as `SELECT T.name FROM documents AS T` — documents
- * has no `name` column, so open throws `no such column: T.name` (#792).
- *
- * sqlite_master.sql is the usual signal, but PRAGMA table_info is the live
- * virtual-table schema: a leftover `name` column with no `filepath` is never
- * current, even if CREATE IF NOT EXISTS rewrote the sql text.
- */
-function documentsFtsColumnNames(db: Database): string[] {
-  try {
-    const cols = db.prepare(`PRAGMA table_info(documents_fts)`).all() as { name?: string }[];
-    return cols.map(c => (c.name ?? "").toLowerCase()).filter(Boolean);
-  } catch {
-    return [];
-  }
+export function rebuildFTSForCjkNormalization(db: Database): void {
+  rebuildFTSForTokenizerSignature(db, {
+    hasInstalledTriggers: getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION,
+  });
 }
 
-function documentsFtsSchemaIsCurrent(db: Database): boolean {
-  const row = db.prepare(
-    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'`
-  ).get() as { sql?: string } | undefined | null;
-  const sql = (row?.sql ?? "").toLowerCase().replace(/\s+/g, "");
-  if (!sql.includes("filepath") || !sql.includes("title") || sql.includes("content=")) {
-    return false;
-  }
-  const names = new Set(documentsFtsColumnNames(db));
-  return names.has("filepath") && names.has("title") && names.has("body") && !names.has("name");
+export interface CreateStoreOptions {
+  /**
+   * Skip eager FTS rebuild during `initializeDatabase()` so callers that enforce
+   * project-local trust rules can strip an untrusted `store_config.zh_dict`
+   * before any dictionary file is read on reopen.
+   */
+  deferFtsRebuild?: boolean;
 }
 
-function isAlreadyExistsError(err: unknown): boolean {
-  return /already exists/i.test(getErrorMessage(err));
-}
-
-function documentsFtsExists(db: Database): boolean {
-  const row = db.prepare(
-    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'`
-  ).get() as { name?: string } | undefined | null;
-  return Boolean(row?.name);
-}
-
-// FTS5 CREATE VIRTUAL TABLE IF NOT EXISTS is not atomic across WAL connections.
-// Two first-open processes can both observe a missing table on their schema
-// snapshot; the loser then throws `table documents_fts already exists`
-// (Bun/macOS CI). IF NOT EXISTS still helps the uncontended path, and a
-// concurrent "already exists" is treated as success when the table is present.
-const DOCUMENTS_FTS_DDL = `
-  CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
-    filepath, title, body,
-    tokenize='porter unicode61'
-  )
-`;
-
-function createDocumentsFtsTable(db: Database): void {
-  try {
-    db.exec(DOCUMENTS_FTS_DDL);
-  } catch (err) {
-    if (!isAlreadyExistsError(err) || !documentsFtsExists(db)) throw err;
-  }
-}
-
-function recreateDocumentsFts(db: Database): void {
-  db.exec(`DROP TRIGGER IF EXISTS documents_ai`);
-  db.exec(`DROP TRIGGER IF EXISTS documents_ad`);
-  db.exec(`DROP TRIGGER IF EXISTS documents_au`);
-  db.exec(`DROP TABLE IF EXISTS documents_fts`);
-  createDocumentsFtsTable(db);
-  db.exec(`DELETE FROM store_config WHERE key = 'fts_cjk_normalized_version'`);
-}
-
-// Missing-table create and legacy-schema repair share one IMMEDIATE
-// transaction with a double-checked read, matching applyVersionedStep:
-// the DROP+CREATE (or first CREATE) is atomic across connections, and
-// losers skip once any process has published the current table.
-function ensureDocumentsFtsSchema(db: Database): void {
-  if (documentsFtsSchemaIsCurrent(db)) return;
-  db.exec(`BEGIN IMMEDIATE`);
-  try {
-    if (!documentsFtsSchemaIsCurrent(db)) {
-      if (documentsFtsExists(db)) {
-        recreateDocumentsFts(db);
-        // recreateDocumentsFts dropped the sync triggers. runStoreMigrations
-        // only reinstalls them when user_version is stale, so a DB that already
-        // has the current user_version would otherwise be left untriggered.
-        if (getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION) {
-          installFtsSyncTriggers(db);
-        }
-      } else {
-        createDocumentsFtsTable(db);
-      }
-    }
-    db.exec(`COMMIT`);
-  } catch (err) {
-    db.exec(`ROLLBACK`);
-    throw err;
-  }
-}
-
-function cjkRebuildVersion(db: Database): string | undefined {
-  const version = db.prepare(`SELECT value FROM store_config WHERE key = 'fts_cjk_normalized_version'`).get() as { value?: string } | undefined;
-  return version?.value;
-}
-
-function quoteSqlIdentifier(identifier: string): string {
-  return `"${identifier.replace(/"/g, '""')}"`;
-}
-
-function dropTableIfExists(db: Database, tableName: string): void {
-  db.exec(`DROP TABLE IF EXISTS ${quoteSqlIdentifier(tableName)}`);
-}
-
-/** A document id the publish step must re-read from the documents table. */
-type FtsRefreshId = { id: number };
-
-/**
- * Rewrite the FTS rows of documents the shadow published stale, from the
- * documents table as it is inside the publish transaction — the exact state
- * that commits. A document that is no longer active ends up with no row.
- */
-function refreshFtsRowsFromDocuments(db: Database, ...idSets: readonly FtsRefreshId[][]): void {
-  const selectDoc = db.prepare(`
-    SELECT d.collection AS collection, d.path AS path, d.title AS title, content.doc AS body
-    FROM documents d
-    JOIN content ON content.hash = d.hash
-    WHERE d.id = ? AND d.active = 1
-  `);
-  const deleteRow = db.prepare(`DELETE FROM documents_fts WHERE rowid = ?`);
-  const insertRow = db.prepare(`INSERT INTO documents_fts(rowid, filepath, title, body) VALUES (?, ?, ?, ?)`);
-
-  for (const ids of idSets) {
-    for (const { id } of ids) {
-      deleteRow.run(id);
-      // One document at a time: bodies are large and independently capped, so
-      // a corpus-wide change set never builds one huge JS array here.
-      const doc = selectDoc.get(id) as { collection: string; path: string; title: string; body: string } | undefined;
-      if (!doc) continue;
-      insertRow.run(
-        id,
-        normalizeCjkForFTS(`${doc.collection}/${doc.path}`),
-        normalizeCjkForFTS(doc.title),
-        normalizeCjkForFTS(doc.body)
-      );
-    }
-  }
-}
-
-/**
- * Test-only seam between the shadow build and its publish. A regression test
- * needs another connection to commit in exactly that window, which nothing
- * in-process can interleave with because the rebuild is synchronous.
- * Production never installs a hook.
- */
-let _ftsRebuildBeforePublishHook: ((db: Database) => void) | null = null;
-
-/** @internal Install the rebuild publish-race seam; pass null to clear it. */
-export function _setFtsRebuildBeforePublishHookForTesting(
-  hook: ((db: Database) => void) | null
-): void {
-  _ftsRebuildBeforePublishHook = hook;
-}
-
-function rebuildFTSForCjkNormalization(db: Database): void {
-  // Repair leftover content-external FTS *before* the version check or the
-  // later `DELETE FROM documents_fts`. A stamped CJK version with a legacy
-  // `name` column would otherwise skip the rebuild, and DELETE still compiles
-  // as SELECT T.name FROM documents (#792).
-  ensureDocumentsFtsSchema(db);
-  if (cjkRebuildVersion(db) === FTS_CJK_NORMALIZED_VERSION) return;
-
-  // Clean up the legacy fixed-name shadow table left by an interrupted older
-  // rebuild implementation. New concurrent rebuilds use per-process names below.
-  dropTableIfExists(db, "documents_fts_rebuild");
-
-  // Stream rows from disk and build into a per-process shadow FTS table plus a
-  // per-row identity snapshot. A fixed shadow name made concurrent cold opens
-  // collide (`database is locked`, then `no such table: documents_fts_rebuild`)
-  // before the schema version could be stamped. Publishing runs in one
-  // BEGIN IMMEDIATE with a double-checked version read, so only one process
-  // installs the rebuild, and it reconciles the snapshot's changes first.
-  const BATCH_SIZE = 500;
-  const rebuildSuffix = `${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  const rebuildTable = `documents_fts_rebuild_${rebuildSuffix}`;
-  const snapshotTable = `documents_fts_snapshot_${rebuildSuffix}`;
-  const quotedRebuildTable = quoteSqlIdentifier(rebuildTable);
-  const quotedSnapshotTable = quoteSqlIdentifier(snapshotTable);
-
-  try {
-    db.exec(`
-      CREATE VIRTUAL TABLE ${quotedRebuildTable} USING fts5(
-        filepath, title, body,
-        tokenize='porter unicode61'
-      )
-    `);
-
-    // Identity of every shadow row as it was read: a plain table keyed by
-    // document id, so publishing can diff it against documents in SQL instead
-    // of re-reading bodies or holding the writer lock during the build.
-    db.exec(`
-      CREATE TABLE ${quotedSnapshotTable} (
-        id INTEGER PRIMARY KEY,
-        hash TEXT NOT NULL,
-        filepath TEXT NOT NULL,
-        title TEXT NOT NULL
-      )
-    `);
-
-    type FtsRow = { id: number; collection: string; path: string; title: string; body: string; hash: string };
-
-    const insert = db.prepare(`INSERT INTO ${quotedRebuildTable}(rowid, filepath, title, body) VALUES (?, ?, ?, ?)`);
-    const insertSnapshot = db.prepare(`INSERT INTO ${quotedSnapshotTable}(id, hash, filepath, title) VALUES (?, ?, ?, ?)`);
-
-    // The transaction closes over a mutable `batch` buffer rather than taking the
-    // batch as an argument: the wrapper's transaction() type only accepts scalar
-    // SQLiteValue args, and we want each commit to wrap a bounded set of inserts.
-    let batch: FtsRow[] = [];
-    const flushBatch = db.transaction(() => {
-      for (const row of batch) {
-        const filepath = `${row.collection}/${row.path}`;
-        insert.run(
-          row.id,
-          normalizeCjkForFTS(filepath),
-          normalizeCjkForFTS(row.title),
-          normalizeCjkForFTS(row.body)
-        );
-        insertSnapshot.run(row.id, row.hash, filepath, row.title);
-      }
-    });
-
-    // Pull bounded batches and finalize each SELECT before starting the insert
-    // transaction. Holding a better-sqlite3 iterator open while beginning a
-    // transaction on the same connection raises "database is busy".
-    const selectBatch = db.prepare(`
-      SELECT d.id, d.hash, d.collection, d.path, d.title, content.doc as body
-      FROM documents d
-      JOIN content ON content.hash = d.hash
-      WHERE d.active = 1
-        AND d.id > ?
-      ORDER BY d.id
-      LIMIT ?
-    `);
-
-    let lastId = 0;
-    for (;;) {
-      batch = selectBatch.all(lastId, BATCH_SIZE) as FtsRow[];
-      if (batch.length === 0) break;
-      flushBatch();
-      lastId = batch[batch.length - 1]!.id;
-    }
-
-    // Both the shadow and its identity snapshot are complete; a concurrent
-    // writer may commit from here on and is reconciled by the publish.
-    _ftsRebuildBeforePublishHook?.(db);
-
-    // Atomic publish. The shadow was read without the writer lock, so another
-    // connection may have committed documents after their shadow row was read
-    // (`qmd update`, an MCP write, a cold open in another process). A blind
-    // DELETE+INSERT would then publish the corpus as of the read — a document
-    // committed after it keeps no row, and one updated after it gets its old
-    // text back — and the stamp would make that permanent.
-    //
-    // The copy therefore runs in the same IMMEDIATE transaction as a set diff
-    // between the identity recorded for every shadow row and the documents
-    // table at commit time: a row whose document is inactive or gone is not
-    // published, a row whose document changed content/path/title is re-read
-    // with CJK normalization, and a document the shadow never saw is added the
-    // same way. The diff compares ids and hashes, so it never re-reads an
-    // unchanged body and the lock covers only the copy plus the changed set.
-    // If another process won the race while this one was building its shadow,
-    // skip the publish and only drop this process's private tables.
-    db.exec(`BEGIN IMMEDIATE`);
-    try {
-      if (cjkRebuildVersion(db) !== FTS_CJK_NORMALIZED_VERSION) {
-        // Same id, different identity: the document was rewritten (or
-        // deactivated/removed) after its shadow row was read, so that row is
-        // stale and must not be published by the bulk copy below.
-        const changedRows = db.prepare(`
-          SELECT s.id AS id
-          FROM ${quotedSnapshotTable} s
-          LEFT JOIN documents d ON d.id = s.id
-          WHERE d.id IS NULL
-            OR d.active = 0
-            OR d.hash <> s.hash
-            OR s.filepath <> d.collection || '/' || d.path
-            OR s.title <> d.title
-        `).all() as FtsRefreshId[];
-        // Documents committed after the shadow's last batch read, plus
-        // documents that were inactive when their id was passed and are active
-        // now.
-        const unseenRows = db.prepare(`
-          SELECT d.id AS id
-          FROM documents d
-          LEFT JOIN ${quotedSnapshotTable} s ON s.id = d.id
-          WHERE d.active = 1 AND s.id IS NULL
-        `).all() as FtsRefreshId[];
-
-        // Bulk copy first: one statement and no per-row JS for the (normally
-        // overwhelming) part of the corpus that did not change mid-rebuild.
-        db.exec(`DELETE FROM documents_fts`);
-        db.exec(
-          `INSERT INTO documents_fts(rowid, filepath, title, body)
-           SELECT rowid, filepath, title, body FROM ${quotedRebuildTable}`
-        );
-
-        if (changedRows.length > 0 || unseenRows.length > 0) {
-          refreshFtsRowsFromDocuments(db, changedRows, unseenRows);
-        }
-
-        db.prepare(`
-          INSERT OR REPLACE INTO store_config(key, value)
-          VALUES ('fts_cjk_normalized_version', ?)
-        `).run(FTS_CJK_NORMALIZED_VERSION);
-      }
-      db.exec(`COMMIT`);
-    } catch (err) {
-      db.exec(`ROLLBACK`);
-      throw err;
-    }
-  } finally {
-    dropTableIfExists(db, rebuildTable);
-    dropTableIfExists(db, snapshotTable);
-  }
-}
-
-function initializeDatabase(db: Database): void {
+function initializeDatabase(db: Database, options?: CreateStoreOptions): void {
   try {
     loadSqliteVec(db);
     verifySqliteVecLoaded(db);
@@ -1479,17 +1189,19 @@ function initializeDatabase(db: Database): void {
   `);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_file_sync_state_collection ON file_sync_state(collection)`);
 
-  // FTS - index filepath (collection/path), title, and content.
+  // FTS - index filepath (collection/path), title, headings, and content.
   // Do not CREATE VIRTUAL TABLE here as an autocommit statement: FTS5
-  // IF NOT EXISTS races under WAL (see createDocumentsFtsTable).
-  ensureDocumentsFtsSchema(db);
+  // IF NOT EXISTS races under WAL (see src/fts-index.ts).
+  ensureDocumentsFtsSchema(db, getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION);
   runStoreMigrations(db, {
     installFtsSyncTriggers,
     sqliteVecAvailable: _sqliteVecAvailable === true,
     onProgress: vectorMigrationReporter(),
   });
 
-  rebuildFTSForCjkNormalization(db);
+  if (!options?.deferFtsRebuild) {
+    rebuildFTSForCjkNormalization(db);
+  }
 }
 
 // =============================================================================
@@ -1664,9 +1376,12 @@ export function syncConfigToDb(db: Database, config: CollectionConfig): void {
   const hash = createHash('sha256').update(configJson).digest('hex');
 
   const apply = (): void => {
-    // Check config hash — skip sync if unchanged
+    // Check config hash AND persisted zh_dict — never skip sync if a stale or
+    // untrusted `store_config.zh_dict` disagrees with the sanitized config.
+    const zhDict = config.zh_dict?.trim() || undefined;
+    const existingZhDict = (db.prepare(`SELECT value FROM store_config WHERE key = 'zh_dict'`).get() as { value?: string } | null | undefined)?.value?.trim() || undefined;
     const existingHash = db.prepare(`SELECT value FROM store_config WHERE key = 'config_hash'`).get() as { value: string } | null | undefined;
-    if (existingHash != null && existingHash.value === hash) {
+    if (existingHash != null && existingHash.value === hash && existingZhDict === zhDict) {
       return; // Config unchanged, skip sync
     }
 
@@ -1692,13 +1407,28 @@ export function syncConfigToDb(db: Database, config: CollectionConfig): void {
       setStoreGlobalContext(db, undefined);
     }
 
+    // Sync custom Chinese dictionary path (if configured)
+    if (zhDict) {
+      db.prepare(`INSERT INTO store_config (key, value) VALUES ('zh_dict', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(zhDict);
+    } else {
+      db.prepare(`DELETE FROM store_config WHERE key = 'zh_dict'`).run();
+    }
+
     // Save config hash last: a crash before it leaves the rows uncertified.
     db.prepare(`INSERT INTO store_config (key, value) VALUES ('config_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(hash);
   };
 
   // Already inside a caller's transaction: join it instead of opening one.
   if (db.inTransaction) apply();
-  else db.transaction(apply).immediate();
+  else {
+    db.transaction(apply).immediate();
+    if (documentsFtsExists(db)) {
+      rebuildFTSForTokenizerSignature(db, {
+        hasInstalledTriggers: getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION,
+        zhDictPath: config.zh_dict ?? "",
+      });
+    }
+  }
 }
 
 
@@ -2916,13 +2646,14 @@ async function embedWithIndexLockHeld(
           doc.path,
           options?.chunkStrategy,
           session.signal,
+          title,
         );
 
         for (let seq = 0; seq < chunks.length; seq++) {
           batchChunks.push({
             hash: doc.hash,
             path: doc.path,
-            title,
+            title: chunks[seq]!.header || title,
             text: chunks[seq]!.text,
             seq,
             pos: chunks[seq]!.pos,
@@ -3080,10 +2811,10 @@ async function embedWithIndexLockHeld(
  * @param dbPath - Path to the SQLite database file
  * @returns Store instance with all methods bound to the database
  */
-export function createStore(dbPath?: string): Store {
+export function createStore(dbPath?: string, options?: CreateStoreOptions): Store {
   const resolvedPath = dbPath || getDefaultDbPath();
   const db = openDatabase(resolvedPath);
-  initializeDatabase(db);
+  initializeDatabase(db, options);
 
   const store: Store = {
     db,
@@ -3307,18 +3038,25 @@ export type RRFScoreTrace = {
 };
 
 export type HybridQueryExplain = {
+  fusionMode?: "rrf" | "convex";
   ftsScores: number[];
   vectorScores: number[];
   rrf: {
-    rank: number;          // Rank after RRF fusion (1-indexed)
-    positionScore: number; // RRF position term: 1/(k + rank) when reranked, 1/rank without rerank
+    rank: number;          // Rank after fusion (1-indexed)
+    positionScore: number; // Position term: 1/(k + rank) when reranked, 1/rank without rerank
     baseScore: number;
     topRankBonus: number;
     totalScore: number;
     contributions: RRFContributionTrace[];
   };
+  convex?: {
+    vecNorm: number;
+    ftsNorm: number;
+    wFts: number;
+    totalScore: number;
+  };
   rerankScore: number;
-  rerankRank: number;      // Rank by reranker score (1-indexed, ties broken by RRF rank; 0 without rerank)
+  rerankRank: number;      // Rank by reranker score (1-indexed, ties broken by fusion rank; 0 without rerank)
   blendedScore: number;    // Normalized rank fusion score in (0, 1]
 };
 
@@ -3522,13 +3260,14 @@ export async function maybeAdoptLegacyEmbeddingFingerprint(store: Store, model: 
       sample.path,
       undefined,
       session.signal,
+      title,
     );
     const chunk = chunks[sample.seq];
     if (!chunk) {
       return { checked: true, adopted: 0, reason: `sample chunk ${expectedHashSeq} no longer exists` };
     }
 
-    const result = await session.embed(formatDocForEmbedding(chunk.text, title, model), { model });
+    const result = await session.embed(formatDocForEmbedding(chunk.text, chunk.header || title, model), { model });
     if (!result) {
       return { checked: true, adopted: 0, reason: "failed to embed legacy sample" };
     }
@@ -4010,28 +3749,6 @@ export function insertContent(db: Database, hash: string, content: string, creat
     .run(hash, content, createdAt);
 }
 
-function rebuildDocumentFTS(db: Database, documentId: number): void {
-  const row = db.prepare(`
-    SELECT d.id, d.collection, d.path, d.title, content.doc as body
-    FROM documents d
-    JOIN content ON content.hash = d.hash
-    WHERE d.id = ? AND d.active = 1
-  `).get(documentId) as { id: number; collection: string; path: string; title: string; body: string } | undefined;
-
-  db.prepare(`DELETE FROM documents_fts WHERE rowid = ?`).run(documentId);
-  if (!row) return;
-
-  db.prepare(`
-    INSERT INTO documents_fts(rowid, filepath, title, body)
-    VALUES (?, ?, ?, ?)
-  `).run(
-    row.id,
-    normalizeCjkForFTS(`${row.collection}/${row.path}`),
-    normalizeCjkForFTS(row.title),
-    normalizeCjkForFTS(row.body)
-  );
-}
-
 /**
  * Insert a new document into the documents table.
  * Returns the document's id so callers can attach document-scoped state.
@@ -4216,13 +3933,17 @@ export { formatQueryForEmbedding, formatDocForEmbedding };
  */
 export function chunkDocument(
   content: string,
-  maxChars: number = CHUNK_SIZE_CHARS,
-  overlapChars: number = CHUNK_OVERLAP_CHARS,
-  windowChars: number = CHUNK_WINDOW_CHARS
+  maxChars?: number,
+  overlapChars?: number,
+  windowChars?: number,
 ): { text: string; pos: number }[] {
+  const charsPerToken = estimateCharsPerToken(content);
+  const resolvedMax = maxChars ?? Math.round(CHUNK_SIZE_TOKENS * charsPerToken);
+  const resolvedOverlap = overlapChars ?? Math.round(CHUNK_OVERLAP_TOKENS * charsPerToken);
+  const resolvedWindow = windowChars ?? Math.round(CHUNK_WINDOW_TOKENS * charsPerToken);
   const breakPoints = scanBreakPoints(content);
   const codeFences = findCodeFences(content);
-  return chunkDocumentWithBreakPoints(content, breakPoints, codeFences, maxChars, overlapChars, windowChars);
+  return chunkDocumentWithBreakPoints(content, breakPoints, codeFences, resolvedMax, resolvedOverlap, resolvedWindow);
 }
 
 /**
@@ -4235,12 +3956,16 @@ export function chunkDocument(
  */
 export async function chunkDocumentAsync(
   content: string,
-  maxChars: number = CHUNK_SIZE_CHARS,
-  overlapChars: number = CHUNK_OVERLAP_CHARS,
-  windowChars: number = CHUNK_WINDOW_CHARS,
+  maxChars?: number,
+  overlapChars?: number,
+  windowChars?: number,
   filepath?: string,
   chunkStrategy: ChunkStrategy = "regex",
 ): Promise<{ text: string; pos: number }[]> {
+  const charsPerToken = estimateCharsPerToken(content);
+  const resolvedMax = maxChars ?? Math.round(CHUNK_SIZE_TOKENS * charsPerToken);
+  const resolvedOverlap = overlapChars ?? Math.round(CHUNK_OVERLAP_TOKENS * charsPerToken);
+  const resolvedWindow = windowChars ?? Math.round(CHUNK_WINDOW_TOKENS * charsPerToken);
   const regexPoints = scanBreakPoints(content);
   const codeFences = findCodeFences(content);
 
@@ -4253,67 +3978,13 @@ export async function chunkDocumentAsync(
     }
   }
 
-  return chunkDocumentWithBreakPoints(content, breakPoints, codeFences, maxChars, overlapChars, windowChars);
-}
-
-/**
- * Strips any unpaired surrogate at the start or end of `text`, so the
- * result is always well-formed UTF-16. Handles all four ways a lone
- * surrogate can sit at a boundary:
- *   - leading lone low surrogate (never valid as the first unit of a pair)
- *   - leading lone high surrogate NOT followed by a matching low surrogate
- *     (a leading high surrogate that IS followed by its low surrogate is a
- *     complete, valid pair and must be left alone)
- *   - trailing lone high surrogate (never valid as the last unit of a pair)
- *   - trailing lone low surrogate NOT preceded by a matching high surrogate
- *     (mirrors the leading-high case)
- *
- * Defense-in-depth for chunkDocumentByTokens: chunkDocumentWithBreakPoints
- * (via chunkDocument) never itself produces a split surrogate pair (see
- * adjustSurrogateBoundary), but a lone surrogate can already be present in
- * the source document (unrelated upstream encoding bug) and land at an
- * ordinary chunk boundary by coincidence, and the tokenizer's detokenize()
- * truncation fallback below reconstructs text from raw token IDs — a
- * different code path chunk-boundary adjustment doesn't cover, since a
- * tokenizer is free to encode a single astral-plane character as multiple
- * tokens and truncate between them.
- */
-function stripUnpairedSurrogates(text: string): string {
-  let start = 0;
-  let end = text.length;
-  if (end > 0) {
-    const first = text.charCodeAt(0);
-    const firstIsLow = first >= 0xdc00 && first <= 0xdfff;
-    const firstIsHigh = first >= 0xd800 && first <= 0xdbff;
-    if (firstIsLow) {
-      start = 1;
-    } else if (firstIsHigh) {
-      const second = end > 1 ? text.charCodeAt(1) : NaN;
-      const secondIsLow = second >= 0xdc00 && second <= 0xdfff;
-      if (!secondIsLow) start = 1;
-    }
-  }
-  if (end > start) {
-    const last = text.charCodeAt(end - 1);
-    const lastIsHigh = last >= 0xd800 && last <= 0xdbff;
-    const lastIsLow = last >= 0xdc00 && last <= 0xdfff;
-    if (lastIsHigh) {
-      end -= 1;
-    } else if (lastIsLow) {
-      const prev = end - 1 > start ? text.charCodeAt(end - 2) : NaN;
-      const prevIsHigh = prev >= 0xd800 && prev <= 0xdbff;
-      if (!prevIsHigh) end -= 1;
-    }
-  }
-  return start === 0 && end === text.length ? text : text.slice(start, end);
+  return chunkDocumentWithBreakPoints(content, breakPoints, codeFences, resolvedMax, resolvedOverlap, resolvedWindow);
 }
 
 /**
  * Chunk a document by actual token count using the LLM tokenizer.
- * More accurate than character-based chunking but requires async.
- *
- * When filepath and chunkStrategy are provided, uses AST-aware break points
- * for supported code files.
+ * Uses structured Markdown atomic-unit packing in token space (src/chunker.ts)
+ * while preserving the remote-openai: fixed char-chunk contract.
  */
 async function chunkDocumentByTokensWithLlm(
   llm: LlamaCpp,
@@ -4323,101 +3994,25 @@ async function chunkDocumentByTokensWithLlm(
   windowTokens: number = CHUNK_WINDOW_TOKENS,
   filepath?: string,
   chunkStrategy: ChunkStrategy = "regex",
-  signal?: AbortSignal
-): Promise<{ text: string; pos: number; tokens: number }[]> {
-  if (llm.embedModelName?.startsWith("remote-openai:")) {
-    signal?.throwIfAborted();
-    // Fixed remote format v1: the existing surrogate-safe character chunker,
-    // never a local tokenizer or token-truncation pass. Tokens are estimates.
-    return chunkDocument(content, CHUNK_SIZE_CHARS, CHUNK_OVERLAP_CHARS, CHUNK_WINDOW_CHARS)
-      .map(chunk => ({ ...chunk, tokens: Math.ceil(chunk.text.length / 4) }));
-  }
-  // Use moderate chars/token estimate (prose ~4, code ~2, mixed ~3)
-  // If chunks exceed limit, they'll be re-split with actual ratio
-  const avgCharsPerToken = 3;
-  const maxChars = maxTokens * avgCharsPerToken;
-  const overlapChars = overlapTokens * avgCharsPerToken;
-  const windowChars = windowTokens * avgCharsPerToken;
-
-  // Chunk in character space with conservative estimate
-  // Use AST-aware chunking for the first pass when filepath/strategy provided
-  let charChunks = await chunkDocumentAsync(content, maxChars, overlapChars, windowChars, filepath, chunkStrategy);
-
-  // Tokenize and split any chunks that still exceed limit
-  const results: { text: string; pos: number; tokens: number }[] = [];
-  const clampOverlapChars = (value: number, maxChars: number): number => {
-    if (maxChars <= 1) return 0;
-    return Math.max(0, Math.min(maxChars - 1, Math.floor(value)));
-  };
-
-  const pushChunkWithinTokenLimit = async (text: string, pos: number): Promise<void> => {
-    if (signal?.aborted) return;
-
-    const tokens = await llm.tokenize(text);
-    if (tokens.length <= maxTokens || text.length <= 1) {
-      // Safety net: text.length <= 1 can only legitimately be a single
-      // BMP character (a well-formed astral character needs 2 code units),
-      // so this only ever strips something for already-malformed input.
-      const safeText = stripUnpairedSurrogates(text);
-      if (safeText.length === 0) return;
-      results.push({ text: safeText, pos, tokens: tokens.length });
-      return;
-    }
-
-    const actualCharsPerToken = text.length / tokens.length;
-    let safeMaxChars = Math.floor(maxTokens * actualCharsPerToken * 0.95);
-    if (!Number.isFinite(safeMaxChars) || safeMaxChars < 1) {
-      safeMaxChars = Math.floor(text.length / 2);
-    }
-    safeMaxChars = Math.max(1, Math.min(text.length - 1, safeMaxChars));
-
-    let nextOverlapChars = clampOverlapChars(
-      overlapChars * actualCharsPerToken / 2,
-      safeMaxChars,
-    );
-    let nextWindowChars = Math.max(0, Math.floor(windowChars * actualCharsPerToken / 2));
-    let subChunks = chunkDocument(text, safeMaxChars, nextOverlapChars, nextWindowChars);
-
-    // Pathological single-line blobs can produce no meaningful breakpoint progress.
-    // Fall back to a simple half split so every recursion step strictly shrinks.
-    if (
-      subChunks.length <= 1
-      || subChunks[0]?.text.length === text.length
-    ) {
-      safeMaxChars = Math.max(1, Math.floor(text.length / 2));
-      nextOverlapChars = 0;
-      nextWindowChars = 0;
-      subChunks = chunkDocument(text, safeMaxChars, nextOverlapChars, nextWindowChars);
-    }
-
-    if (
-      subChunks.length <= 1
-      || subChunks[0]?.text.length === text.length
-    ) {
-      const fallbackTokens = tokens.slice(0, Math.max(1, maxTokens));
-      // Safety net: detokenize() reconstructs text from raw token IDs, and
-      // a tokenizer can encode a single astral-plane character across
-      // multiple tokens — truncating the token list can land mid-character.
-      const truncatedText = stripUnpairedSurrogates(await llm.detokenize(fallbackTokens));
-      if (truncatedText.length === 0) return;
-      results.push({
-        text: truncatedText,
-        pos,
-        tokens: fallbackTokens.length,
-      });
-      return;
-    }
-
-    for (const subChunk of subChunks) {
-      await pushChunkWithinTokenLimit(text.slice(subChunk.pos, subChunk.pos + subChunk.text.length), pos + subChunk.pos);
-    }
-  };
-
-  for (const chunk of charChunks) {
-    await pushChunkWithinTokenLimit(chunk.text, chunk.pos);
-  }
-
-  return results;
+  signal?: AbortSignal,
+  title?: string,
+): Promise<TokenChunk[]> {
+  const embedModelUri = llm.embedModelName;
+  const formatPayload = embedModelUri && !embedModelUri.startsWith("remote-openai:")
+    ? (chunkText: string, header?: string) => formatDocForEmbedding(chunkText, header || title, embedModelUri)
+    : undefined;
+  return chunkDocumentByTokensStructured(llm, content, {
+    maxTokens,
+    overlapTokens,
+    windowTokens,
+    filepath,
+    title,
+    chunkStrategy,
+    signal,
+    formatPayload,
+    remoteLegacyCharChunk: chunkDocumentLegacyV1,
+    fallbackCharChunkAsync: chunkDocumentAsync,
+  });
 }
 
 export async function chunkDocumentByTokens(
@@ -4428,7 +4023,8 @@ export async function chunkDocumentByTokens(
   filepath?: string,
   chunkStrategy: ChunkStrategy = "regex",
   signal?: AbortSignal,
-): Promise<{ text: string; pos: number; tokens: number }[]> {
+  title?: string,
+): Promise<TokenChunk[]> {
   return await chunkDocumentByTokensWithLlm(
     getDefaultLlamaCpp(),
     content,
@@ -4438,6 +4034,7 @@ export async function chunkDocumentByTokens(
     filepath,
     chunkStrategy,
     signal,
+    title,
   );
 }
 
@@ -4966,6 +4563,14 @@ function moveCollectionNameInIndex(db: Database, oldName: string, newName: strin
   }
 
   db.prepare(`UPDATE documents SET collection = ? WHERE collection = ?`).run(newName, oldName);
+  // Refresh 4-column FTS rows (updated filepath) inside the same transaction
+  // since active updates are maintained in TypeScript rather than triggers.
+  const movedDocIds = db.prepare(
+    `SELECT id FROM documents WHERE collection = ? AND active = 1`
+  ).all(newName) as FtsRefreshId[];
+  if (movedDocIds.length > 0 && documentsFtsExists(db)) {
+    refreshFtsRowsFromDocuments(db, [movedDocIds]);
+  }
   // The documents keep their ids and paths, so their sync rows stay valid
   // under the new name. Rows already under it belong to no collection.
   db.prepare(`DELETE FROM file_sync_state WHERE collection = ?`).run(newName);
@@ -5238,265 +4843,20 @@ export function getTopLevelPathsWithoutContext(db: Database, collectionName: str
 // FTS Search
 // =============================================================================
 
-export function sanitizeFTS5Term(term: string): string {
-  return term.replace(/[^\p{L}\p{N}'_]/gu, '').toLowerCase();
-}
+export { sanitizeFTS5Term, buildFTS5Query };
 
-/**
- * A run of characters the FTS tokenizer treats as a separator.
- *
- * `documents_fts` is tokenized with `porter unicode61`, which starts a new
- * token at every character that is not a letter or a digit. Underscore is one
- * of those, but it is deliberately kept here rather than split on: FTS5 applies
- * the same tokenizer to a quoted phrase, so leaving `apply_secrets` intact lets
- * it split symmetrically into `apply secrets` on both sides, and that is the
- * behaviour #305 shipped. The apostrophe is kept for the same reason.
- */
-const FTS5_SEPARATOR_RUN = /[^\p{L}\p{N}'_]+/u;
-
-/**
- * Split one query term the way the tokenizer split the document text, and
- * sanitize each part.
- *
- * `PIO-1384` becomes ["pio", "1384"], `src/lib/i18n.ts` becomes
- * ["src", "lib", "i18n", "ts"], and a term with no separator in it comes back
- * as a single part. Callers join the parts into an FTS5 phrase, which is what
- * makes the parts have to be adjacent in the document rather than merely all
- * present. Parts that sanitize to nothing are dropped, so a term that is all
- * punctuation yields an empty list and the caller skips it.
- */
-function splitFTS5CompoundTerm(term: string): string[] {
-  return term.split(FTS5_SEPARATOR_RUN).map(p => sanitizeFTS5Term(p)).filter(p => p);
-}
-
-const MIN_FTS_PREFIX_LENGTH = 3;
-
-// High-frequency English function words omitted from positive AND chains when
-// content terms remain. Kept separate from INTENT_STOP_WORDS so content words
-// like "notes", "search", "find", "show", and "get" remain searchable.
-const FTS_STOP_WORDS = new Set([
-  "a", "i",
-  "am", "an", "as", "at", "be", "by", "do", "he", "if",
-  "in", "is", "it", "me", "my", "no", "of", "on", "or", "so",
-  "to", "up", "us", "we",
-  "all", "and", "any", "are", "but", "can", "did", "for",
-  "has", "her", "him", "his", "how", "its", "let", "may", "not",
-  "our", "out", "the", "too", "was", "who", "why", "you",
-  "about", "also", "does", "from", "have", "into", "more",
-  "some", "that", "them", "this", "what", "when", "where",
-  "which", "will", "with", "your",
-]);
-
-function shouldUsePrefixMatch(term: string): boolean {
-  if (FTS_STOP_WORDS.has(term)) return false;
-  // FTS5 unicode61 splits apostrophes into adjacent phrase tokens ("can't" -> "can t"),
-  // so trailing `*` would expand into a single-letter prefix scan ("can t"*).
-  if (term.includes("'")) return false;
-  // Likewise unicode61 splits underscores; check the final token segment length.
-  const segments = term.includes("_") ? term.split("_").filter(Boolean) : [term];
-  const lastSegment = segments[segments.length - 1] ?? "";
-  return lastSegment.length >= MIN_FTS_PREFIX_LENGTH && !FTS_STOP_WORDS.has(lastSegment);
-}
-
-const FTS_SOFT_MSM_POOL_LIMIT = 200;
-const FTS_SOFT_MSM_MISS_PENALTY = 0.45;
-const FTS_SOFT_MSM_LEN_BASE = 0.4;
-const FTS_SOFT_MSM_LEN_WEIGHT = 0.6;
 const STRONG_SIGNAL_INNER_LIMIT = 10;
-const NON_ASCII_PATTERN = /[^\x00-\x7f]/;
 
-interface ParsedFTS5Token {
-  ftsTerm: string;
-  /** FTS5-sanitized lowercase text (CJK characters already space-separated). */
-  sanitizedText: string;
-  len: number;
-  isPhrase: boolean;
-  isPrefix: boolean;
-  isCjk: boolean;
+interface StoredFtsResultMeta extends FtsSearchMeta {
+  /** Raw `cov_boost` / BM25 rank scores keyed by `filepath` for Convex hybrid fusion. */
+  rankScores?: Map<string, number>;
 }
 
-interface ParsedFTS5Query {
-  positive: ParsedFTS5Token[];
-  rawPositiveTerms: string[];
-  negative: string[];
-  usedStopwordFallback: boolean;
-}
-
-interface FtsSearchMeta {
-  relaxed: boolean;
-  queryTermCount: number;
-}
-
-// Carries FTS relaxation metadata from searchFTS to executeHybridRetrieval
+// Carries FTS relaxation & raw rankScore metadata from searchFTS to executeHybridRetrieval
 // without mutating the public SearchResult[] shape or breaking call spies.
 // Callers that pass `originalFts` into `executeHybridRetrieval` should pass the
 // array returned by `searchFTS` directly (without shallow-copying) to retain metadata.
-const ftsResultMeta = new WeakMap<SearchResult[], FtsSearchMeta>();
-
-function stripDiacriticsLower(text: string): string {
-  const lower = text.toLowerCase();
-  if (!NON_ASCII_PATTERN.test(lower)) return lower;
-  return lower.normalize("NFD").replace(/\p{Mn}+/gu, "");
-}
-
-function attachFtsNegatives(expr: string, negative: readonly string[]): string {
-  let result = expr;
-  for (const neg of negative) {
-    result = `${result} NOT ${neg}`;
-  }
-  return result;
-}
-
-function parseFTS5Query(query: string): ParsedFTS5Query {
-  const unfilteredPositive: ParsedFTS5Token[] = [];
-  const filteredPositive: ParsedFTS5Token[] = [];
-  const negative: string[] = [];
-
-  const pushTerm = (
-    ftsTerm: string,
-    sanitizedText: string,
-    len: number,
-    negated: boolean,
-    isStopWord: boolean,
-    isPhrase: boolean,
-    isCjk: boolean,
-  ) => {
-    if (negated) {
-      negative.push(ftsTerm);
-      return;
-    }
-    const tok: ParsedFTS5Token = {
-      ftsTerm,
-      sanitizedText,
-      len: Math.max(1, len),
-      isPhrase,
-      isPrefix: ftsTerm.endsWith("*"),
-      isCjk,
-    };
-    unfilteredPositive.push(tok);
-    if (!isStopWord) {
-      filteredPositive.push(tok);
-    }
-  };
-
-  let i = 0;
-  const s = query.trim();
-
-  while (i < s.length) {
-    // Skip whitespace
-    while (i < s.length && /\s/.test(s[i]!)) i++;
-    if (i >= s.length) break;
-
-    // Check for negation prefix
-    const negated = s[i] === '-';
-    if (negated) i++;
-
-    // Check for quoted phrase
-    if (s[i] === '"') {
-      const start = i + 1;
-      i++;
-      while (i < s.length && s[i] !== '"') i++;
-      const phrase = s.slice(start, i).trim();
-      i++; // skip closing quote
-      if (phrase.length > 0) {
-        const sanitized = sanitizeFTS5Phrase(phrase);
-        if (sanitized) {
-          const isCjk = containsCjk(phrase);
-          const displayLen = isCjk ? Array.from(phrase.replace(/\s+/g, "")).length : sanitized.length;
-          pushTerm(`"${sanitized}"`, sanitized, displayLen, negated, false, true, isCjk); // Exact phrase, no prefix match
-        }
-      }
-    } else {
-      // Plain term (until whitespace or quote)
-      const start = i;
-      while (i < s.length && !/[\s"]/.test(s[i]!)) i++;
-      const term = s.slice(start, i);
-
-      if (containsCjk(term)) {
-        const sanitized = sanitizeFTS5Phrase(term);
-        if (sanitized) {
-          const displayLen = Array.from(term.replace(/[^\p{L}\p{N}]+/gu, "")).length || sanitized.length;
-          pushTerm(`"${sanitized}"`, sanitized, displayLen, negated, false, true, true); // CJK phrase over character tokens
-        }
-      } else {
-        // Any separator inside the term (multi-agent, DEC-0054, 2026.4.10,
-        // src/lib/i18n.ts, @tobilu/qmd) split it at index time too, so the term
-        // has to be matched as the phrase those parts form. A term with no
-        // separator is one part and keeps its prefix match when long enough to
-        // avoid broad dictionary scans, which is what makes a plain word still
-        // match longer words that start with it.
-        const parts = splitFTS5CompoundTerm(term);
-        if (parts.length > 0) {
-          if (parts.length > 1) {
-            const joined = parts.join(' ');
-            pushTerm(`"${joined}"`, joined, joined.length, negated, false, true, false); // Phrase match (no prefix)
-          } else {
-            const single = parts[0]!;
-            const ftsTerm = shouldUsePrefixMatch(single)
-              ? `"${single}"*` // Prefix match
-              : `"${single}"`; // Exact token match
-            pushTerm(ftsTerm, single, single.length, negated, FTS_STOP_WORDS.has(single), false, false);
-          }
-        }
-      }
-    }
-  }
-
-  const usedStopwordFallback = filteredPositive.length === 0 && unfilteredPositive.length > 0;
-  const chosen = usedStopwordFallback ? unfilteredPositive : filteredPositive;
-  const rawPositiveTerms = chosen.map(t => t.ftsTerm);
-
-  const seen = new Set<string>();
-  const positive = chosen.filter(t => {
-    if (seen.has(t.ftsTerm)) return false;
-    seen.add(t.ftsTerm);
-    return true;
-  });
-
-  return { positive, rawPositiveTerms, negative, usedStopwordFallback };
-}
-
-/**
- * Parse lex query syntax into FTS5 query.
- *
- * Supports:
- * - Quoted phrases: "exact phrase" → "exact phrase" (exact match)
- * - Negation: -term or -"phrase" → uses FTS5 NOT operator
- * - Terms holding a separator: multi-agent, DEC-0054, gpt-4, 2026.4.10,
- *   src/lib/i18n.ts, @tobilu/qmd → treated as phrases over their parts
- * - Plain terms (>= 3 chars, non-stopword, no apostrophe): term → "term"* (prefix match)
- * - Short terms (< 3 chars), contractions, and all-stopword fallback terms → "term" (exact match)
- *
- * Positive function stopwords are omitted from the AND chain whenever non-stopword
- * terms or phrases are present, falling back to exact-token matching if every
- * positive term is a stopword.
- *
- * FTS5 NOT is a binary operator: `term1 NOT term2` means "match term1 but not term2".
- * So `-term` only works when there are also positive terms.
- *
- * Hyphen disambiguation: `-sports` at a word boundary is negation, but `multi-agent`
- * (where `-` is between word characters) is treated as a hyphenated phrase.
- * When a leading `-` is followed by what looks like a hyphenated compound word
- * (e.g., `-multi-agent`), the entire token is treated as a negated phrase.
- *
- * Examples:
- *   performance -sports     → "performance"* NOT "sports"*
- *   "machine learning"      → "machine learning"
- *   multi-agent memory      → "multi agent" AND "memory"*
- *   DEC-0054               → "dec 0054"
- *   -multi-agent            → NOT "multi agent"
- *   "DEC-0054"              → "dec 0054"
- *   src/lib/i18n.ts         → "src lib i18n ts"
- */
-export function buildFTS5Query(query: string): string | null {
-  const parsed = parseFTS5Query(query);
-
-  // If only negative terms or empty query, we can't search (FTS5 NOT is binary)
-  if (parsed.rawPositiveTerms.length === 0) return null;
-
-  // Join positive terms with AND and attach NOT clauses for negative terms
-  return attachFtsNegatives(parsed.rawPositiveTerms.join(' AND '), parsed.negative);
-}
+const ftsResultMeta = new WeakMap<SearchResult[], StoredFtsResultMeta>();
 
 /**
  * Validate that a vec/hyde query doesn't use lex-only syntax.
@@ -5575,7 +4935,7 @@ function runRawFTSQuery(
 
   let sql = `
     WITH fts_matches AS ${scoped ? "MATERIALIZED " : ""}(
-      SELECT rowid, bm25(documents_fts, 1.5, 4.0, 1.0) as bm25_score
+      SELECT rowid, ${FTS_BM25_WEIGHTS_SQL} as bm25_score
       FROM documents_fts
       WHERE documents_fts MATCH ?
       ${scoped ? "" : `ORDER BY bm25_score ASC LIMIT ${limit}`}
@@ -5622,10 +4982,16 @@ function probeStrongSignalFTS(
   names: string[] | undefined,
   filter: MetadataFilter | undefined,
 ): { topScore: number; secondScore: number } | null {
-  // Use deduplicated positive terms (matching searchFTS) so repeated query terms
-  // cannot double-count BM25 and falsely trigger strong-signal bypass.
-  const parsed = parseFTS5Query(query);
+  // Use deduplicated positive terms (matching searchFTS) against the published
+  // FTS dictionary generation so repeated terms or uncommitted dict edits
+  // cannot falsely trigger strong-signal bypass.
+  const dictSnapshot = getPublishedDbZhDictSnapshot(db);
+  const parsed = parseFTS5Query(query, dictSnapshot);
   if (parsed.positive.length === 0) return null;
+  // Multi-word quoted/negated CJK phrases need post-verification; skip fast bypass.
+  if (parsed.negativePhrasePatterns.length > 0 || parsed.positive.some(t => Boolean(t.exactPhrasePattern))) {
+    return null;
+  }
   const andQuery = attachFtsNegatives(parsed.positive.map(t => t.ftsTerm).join(" AND "), parsed.negative);
 
   const params: (string | number)[] = [andQuery];
@@ -5633,7 +4999,7 @@ function probeStrongSignalFTS(
 
   let sql = `
     WITH fts_matches AS ${scoped ? "MATERIALIZED " : ""}(
-      SELECT rowid, bm25(documents_fts, 1.5, 4.0, 1.0) as bm25_score
+      SELECT rowid, ${FTS_BM25_WEIGHTS_SQL} as bm25_score
       FROM documents_fts
       WHERE documents_fts MATCH ?
       ${scoped ? "" : `ORDER BY bm25_score ASC LIMIT ${STRONG_SIGNAL_INNER_LIMIT}`}
@@ -5667,29 +5033,6 @@ function probeStrongSignalFTS(
   };
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function compileSoftMsmMatchers(tokens: readonly ParsedFTS5Token[]): { test: (textNorm: string) => boolean; len: number }[] {
-  // Match SQLite unicode61 token boundaries: every non-letter/non-number char
-  // (including `_`, `'`, punctuation, and symbols like `+`) is a separator,
-  // diacritics are stripped, and CJK runs are space-separated via normalizeCjkForFTS.
-  return tokens.map(token => {
-    const parts = stripDiacriticsLower(token.sanitizedText)
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter(Boolean);
-    if (parts.length === 0) {
-      return { test: () => false, len: token.len };
-    }
-    const body = parts.map(escapeRegExp).join("[^\\p{L}\\p{N}]+");
-    const pat = token.isPrefix && !token.isPhrase
-      ? new RegExp(`(?:^|[^\\p{L}\\p{N}])${body}`, "u")
-      : new RegExp(`(?:^|[^\\p{L}\\p{N}])${body}(?:$|[^\\p{L}\\p{N}])`, "u");
-    return { test: (textNorm: string) => pat.test(textNorm), len: token.len };
-  });
-}
-
 function materializeFtsResults(db: Database, rows: readonly { row: RawFtsRow; score: number }[]): SearchResult[] {
   return rows.map(({ row, score }) => {
     const collectionName = row.filepath.split('//')[1]?.split('/')[0] || "";
@@ -5711,99 +5054,38 @@ function materializeFtsResults(db: Database, rows: readonly { row: RawFtsRow; sc
   });
 }
 
-function normalizeBm25Score(bm25Score: number): number {
-  // Convert bm25 (negative, lower is better) into a stable [0..1) score where higher is better.
-  // FTS5 BM25 scores are negative (e.g., -10 is strong, -2 is weak).
-  // |x| / (1 + |x|) maps: strong(-10)→0.91, medium(-2)→0.67, weak(-0.5)→0.33, none(0)→0.
-  // Monotonic and query-independent — no per-query normalization needed.
-  return Math.abs(bm25Score) / (1 + Math.abs(bm25Score));
-}
-
 export function searchFTS(db: Database, query: string, limit: number = 20, collectionName?: string | readonly string[], filter?: MetadataFilter): SearchResult[] {
   if (limit <= 0) return [];
   const names = scopedCollectionNames(collectionName);
-  const parsed = parseFTS5Query(query);
-  const n = parsed.positive.length;
-  if (n === 0) return [];
+  const dictSnapshot = getPublishedDbZhDictSnapshot(db);
+  const parsed = parseFTS5Query(query, dictSnapshot);
+  if (parsed.positive.length === 0) return [];
 
-  // Single-term queries and all-stopword fallback queries stay on exact/AND matching.
-  if (n === 1 || parsed.usedStopwordFallback) {
-    const ftsQuery = attachFtsNegatives(parsed.positive.map(t => t.ftsTerm).join(" AND "), parsed.negative);
-    const rows = runRawFTSQuery(db, ftsQuery, limit, names, filter);
-    const results = materializeFtsResults(db, rows.map(row => ({ row, score: normalizeBm25Score(row.bm25_score) })));
-    ftsResultMeta.set(results, { relaxed: false, queryTermCount: n });
-    return results;
-  }
-
-  // Short 2-term queries keep strict AND precision first, falling back to OR only on 0 hits.
-  // Quoted phrases intentionally participate uniformly as positive tokens in relaxed OR paths.
-  if (n === 2) {
-    const andQuery = attachFtsNegatives(parsed.positive.map(t => t.ftsTerm).join(" AND "), parsed.negative);
-    const andRows = runRawFTSQuery(db, andQuery, limit, names, filter);
-    if (andRows.length > 0) {
-      const results = materializeFtsResults(db, andRows.map(row => ({ row, score: normalizeBm25Score(row.bm25_score) })));
-      ftsResultMeta.set(results, { relaxed: false, queryTermCount: n });
-      return results;
+  let fullBodyStmt: ReturnType<Database["prepare"]> | null = null;
+  const fullBodyCache = new Map<string, string>();
+  const getFullBody = (row: RawFtsRow): string => {
+    if (row.body.length < BODY_CAP_CHARS) return row.body;
+    const cached = fullBodyCache.get(row.hash);
+    if (cached !== undefined) return cached;
+    if (!fullBodyStmt) {
+      fullBodyStmt = db.prepare(`SELECT doc FROM content WHERE hash = ?`);
     }
+    const full = (fullBodyStmt.get(row.hash) as { doc?: string } | undefined | null)?.doc ?? row.body;
+    fullBodyCache.set(row.hash, full);
+    return full;
+  };
 
-    const orQuery = attachFtsNegatives(`(${parsed.positive.map(t => t.ftsTerm).join(" OR ")})`, parsed.negative);
-    const orRows = runRawFTSQuery(db, orQuery, limit, names, filter);
-    const results = materializeFtsResults(
-      db,
-      orRows.map(row => ({ row, score: normalizeBm25Score(row.bm25_score * FTS_SOFT_MSM_MISS_PENALTY) })),
-    );
-    ftsResultMeta.set(results, { relaxed: true, queryTermCount: n });
-    return results;
-  }
-
-  // Multi-term queries (N >= 3): broad OR top-200 recall + Soft-MSM & length-weighted coverage rerank.
-  // Quoted phrases participate uniformly in OR + Soft-MSM while negations remain hard NOT exclusions.
-  const orQuery = attachFtsNegatives(`(${parsed.positive.map(t => t.ftsTerm).join(" OR ")})`, parsed.negative);
-  const poolLimit = Math.max(FTS_SOFT_MSM_POOL_LIMIT, limit);
-  const candidates = runRawFTSQuery(db, orQuery, poolLimit, names, filter);
-  if (candidates.length === 0) {
-    const empty: SearchResult[] = [];
-    ftsResultMeta.set(empty, { relaxed: true, queryTermCount: n });
-    return empty;
-  }
-
-  const matchers = compileSoftMsmMatchers(parsed.positive);
-  const hasCjkToken = parsed.positive.some(t => t.isCjk);
-  const mSoft = n <= 5 ? 2 : 3;
-  let totalLen = 0;
-  for (const m of matchers) totalLen += m.len;
-
-  const rescored = candidates.map(row => {
-    // Match against display_path (same value indexed in documents_fts.filepath), not `qmd://...`.
-    const rawText = `${row.display_path}\n${row.title}\n${row.body}`;
-    const textNorm = stripDiacriticsLower(hasCjkToken ? normalizeCjkForFTS(rawText) : rawText);
-    let matchedCount = 0;
-    let matchedLen = 0;
-    for (const m of matchers) {
-      if (m.test(textNorm)) {
-        matchedCount++;
-        matchedLen += m.len;
-      }
-    }
-    const gate = matchedCount >= mSoft ? 1.0 : FTS_SOFT_MSM_MISS_PENALTY;
-    const lenCoord = totalLen > 0 ? matchedLen / totalLen : 0;
-    const rankScore = Math.abs(row.bm25_score) * gate * (FTS_SOFT_MSM_LEN_BASE + FTS_SOFT_MSM_LEN_WEIGHT * lenCoord);
-    return {
-      row,
-      filepath: row.filepath,
-      matchedCount,
-      rankScore,
-      score: normalizeBm25Score(rankScore),
-    };
+  const scored = executeFtsScoring(parsed, limit, {
+    runRaw: (ftsQuery, rowLimit) => runRawFTSQuery(db, ftsQuery, rowLimit, names, filter),
+    getFullBody,
   });
 
-  rescored.sort((a, b) => b.rankScore - a.rankScore || compareFilepaths(a, b));
-  const top = rescored.slice(0, limit);
-  const results = materializeFtsResults(db, top);
-  ftsResultMeta.set(results, {
-    relaxed: (top[0]?.matchedCount ?? 0) < n,
-    queryTermCount: n,
-  });
+  const results = materializeFtsResults(db, scored.rows);
+  const rankScores = new Map<string, number>();
+  for (const item of scored.rows) {
+    rankScores.set(item.row.filepath, item.rankScore);
+  }
+  ftsResultMeta.set(results, { ...scored.meta, rankScores });
   return results;
 }
 
@@ -7163,7 +6445,7 @@ export function extractIntentTerms(intent: string): string[] {
     .filter(t => t.length > 1 && !INTENT_STOP_WORDS.has(t));
 }
 
-export function extractSnippet(body: string, query: string, maxLen = 500, chunkPos?: number, chunkLen?: number, intent?: string): SnippetResult {
+export function extractSnippet(body: string, query: string, maxLen = 500, chunkPos?: number, chunkLen?: number, intent?: string, dictInput?: TokenizeDictInput): SnippetResult {
   const totalLines = body.split('\n').length;
   let searchBody = body;
   let lineOffset = 0;
@@ -7181,15 +6463,18 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
   }
 
   const lines = searchBody.split('\n');
-  const queryTerms = query.toLowerCase().split(/\s+/).filter(t => t.length > 0);
+  const queryTerms = extractQueryTerms(query, dictInput);
   const intentTerms = intent ? extractIntentTerms(intent) : [];
   let bestLine = 0, bestScore = -1;
 
   for (let i = 0; i < lines.length; i++) {
-    const lineLower = (lines[i] ?? "").toLowerCase();
+    const lineLower = normalizeFullwidthAlnum(lines[i] ?? "").toLowerCase();
     let score = 0;
     for (const term of queryTerms) {
-      if (lineLower.includes(term)) score += 1.0;
+      if (lineLower.includes(term.text)) {
+        // Weight by term length so multi-char Chinese/technical terms outweigh 1-char matches
+        score += term.isCjk ? term.weight : 1.0;
+      }
     }
     for (const term of intentTerms) {
       if (lineLower.includes(term)) score += INTENT_WEIGHT_SNIPPET;
@@ -7205,7 +6490,7 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
       // chunkPos=0 may be the chunk selector's initialization default for queries
       // where lexical chunk scoring found no winner (e.g. tokens filtered to empty
       // by the length>2 guard). Retry with full body so the real match isn't missed.
-      return extractSnippet(body, query, maxLen, undefined, undefined, intent);
+      return extractSnippet(body, query, maxLen, undefined, undefined, intent, dictInput);
     }
     // For chunkPos > 0 the reranker actively picked this chunk. Tokens failing to
     // match literally is most likely a tokenizer limitation (quoted phrases, FTS5
@@ -7225,7 +6510,7 @@ export function extractSnippet(body: string, query: string, maxLen = 500, chunkP
   // If we focused on a chunk window and it produced an empty/whitespace-only snippet,
   // fall back to a full-document snippet so we always show something useful.
   if (chunkPos && chunkPos > 0 && snippetText.trim().length === 0) {
-    return extractSnippet(body, query, maxLen, undefined, undefined, intent);
+    return extractSnippet(body, query, maxLen, undefined, undefined, intent, dictInput);
   }
 
   if (snippetText.length > maxLen) snippetText = snippetText.substring(0, maxLen - 3) + "...";
@@ -7338,13 +6623,15 @@ export type RankedListMeta = {
   query: string;
   /** True when FTS relied on relaxed OR / partial-term matching instead of full-term match. */
   relaxed?: boolean;
+  hasCjk?: boolean;
 };
 
 /**
  * RRF list weights for hybridQuery.
  *
  * Original-query retrieval paths are the primary evidence and get 2x weight:
- * - original FTS (when exact / all-term matched; downweighted to 1x when relaxed)
+ * - original FTS (when exact / all-term matched; downweighted to 1x when relaxed;
+ *   0.6x for CJK multi-way lists so dense vectors stay primary)
  * - original vector search
  *
  * Expansion-derived lists (lex/vec/hyde) stay at 1x regardless of list order,
@@ -7352,9 +6639,7 @@ export type RankedListMeta = {
  * original vector boost.
  */
 export function getHybridRrfWeights(rankedListMeta: RankedListMeta[]): number[] {
-  return rankedListMeta.map(meta =>
-    meta.queryType === "original" && !meta.relaxed ? 2.0 : 1.0
-  );
+  return computeHybridRrfWeights(rankedListMeta);
 }
 
 export interface ExecuteHybridRetrievalOptions {
@@ -7424,8 +6709,9 @@ export async function executeHybridRetrieval(
   const signal = options.signal;
   signal?.throwIfAborted();
   const query = options.originalQuery;
+  const queryHasCjk = containsCjk(query);
   const limit = options.resultLimit ?? 10;
-  const perListLimit = options.perListLimit ?? 20;
+  const perListLimit = options.perListLimit ?? (queryHasCjk ? ZH_TWO_WAY_PER_LIST_LIMIT : 20);
   const minScore = options.minScore ?? 0;
   const candidateLimit = options.candidateLimit ?? RERANK_CANDIDATE_LIMIT;
   const collection = options.collection;
@@ -7438,26 +6724,23 @@ export async function executeHybridRetrieval(
   const rankedLists: RankedResult[][] = [];
   const rankedListMeta: RankedListMeta[] = [];
   const docidMap = new Map<string, string>(); // filepath -> docid
+  const bestVecChunkPosByFile = new Map<string, { pos: number; score: number }>();
   const hasVectors = hasVectorIndex(store.db);
 
+  // Skip built-in English query expansion for CJK queries unless caller supplied
+  // explicit expansions or configured a custom non-default expansion model.
+  const skipCjkEnglishExpansion = options.expansions === undefined
+    && shouldSkipExpansionForQuery(query, store.llm?.generateModelName, DEFAULT_GENERATE_MODEL_URI);
+
   // Step 1: BM25 probe — strong signal skips expensive LLM expansion
-  // When intent is provided, disable strong-signal bypass — the obvious BM25
-  // match may not be what the caller wants (e.g. "performance" with intent
-  // "web page load times" should NOT shortcut to a sports-performance doc).
-  // Pass collection and metadata filter directly into FTS query (filter at
-  // SQL level, not post-hoc) — the strong-signal decision must be based only
-  // on eligible documents. Benchmark callers that pin originalFts skip the
-  // probe and the shortcut entirely (frozen-expansion runs).
   const initialFts = options.originalFts ?? store.searchFTS(query, perListLimit, collection, filter);
   const initialFtsMeta = ftsResultMeta.get(initialFts);
   let topScore = initialFts[0]?.score ?? 0;
   let secondScore = initialFts[1]?.score ?? 0;
 
-  // For multi-term Soft-MSM FTS queries (N >= 3), OR relaxation compresses the
-  // top-1 vs top-2 score gap; probe Tier-1 strict AND (LIMIT 2, no body read)
-  // so exact-match queries retain the strong-signal expansion shortcut.
   if (
-    options.originalFts === undefined
+    !skipCjkEnglishExpansion
+    && options.originalFts === undefined
     && !intent
     && initialFts.length > 0
     && initialFtsMeta
@@ -7468,7 +6751,11 @@ export async function executeHybridRetrieval(
     secondScore = probe?.secondScore ?? 0;
   }
 
-  const hasStrongSignal = options.originalFts === undefined && !intent
+  // When skipping expansion for CJK queries, never short-circuit vector search
+  // via strong-signal BM25 bypass — dense vectors are the primary Chinese signal.
+  const hasStrongSignal = !skipCjkEnglishExpansion
+    && options.originalFts === undefined
+    && !intent
     && initialFts.length > 0
     && !(initialFtsMeta?.queryTermCount === 2 && initialFtsMeta.relaxed)
     && topScore >= STRONG_SIGNAL_MIN_SCORE
@@ -7476,13 +6763,11 @@ export async function executeHybridRetrieval(
 
   if (hasStrongSignal) hooks?.onStrongSignal?.(topScore);
 
-  // Step 2: Expand query (or skip if strong signal / caller pinned expansions).
-  // Generated expansions are hyde/vec only, so a store without vectors could
-  // run none of them — skip generation there.
+  // Step 2: Expand query (or skip if strong signal / CJK default English model / caller pinned expansions).
   hooks?.onExpandStart?.();
   signal?.throwIfAborted();
   const expandStart = Date.now();
-  const expanded = options.expansions ?? (hasStrongSignal || !hasVectors
+  const expanded = options.expansions ?? (hasStrongSignal || !hasVectors || skipCjkEnglishExpansion
     ? []
     : await store.expandQuery(query));
   signal?.throwIfAborted();
@@ -7491,8 +6776,6 @@ export async function executeHybridRetrieval(
   signal?.throwIfAborted();
 
   // Seed with initial FTS results (avoid re-running original query FTS).
-  // If Tier-1 strict AND confirmed a strong signal, keep full 2x FTS weight even
-  // if literal JS coverage marked relaxed (e.g., Porter-stemmed exact match).
   if (initialFts.length > 0) {
     for (const r of initialFts) docidMap.set(r.filepath, r.docid);
     rankedLists.push(initialFts.map(r => ({
@@ -7505,6 +6788,7 @@ export async function executeHybridRetrieval(
       queryType: "original",
       query,
       ...(isOriginalFtsRelaxed ? { relaxed: true } : {}),
+      ...(queryHasCjk || initialFtsMeta?.hasCjkToken ? { hasCjk: true } : {}),
     });
   }
 
@@ -7564,7 +6848,15 @@ export async function executeHybridRetrieval(
       );
       signal?.throwIfAborted();
       if (vecResults.length > 0) {
-        for (const r of vecResults) docidMap.set(r.filepath, r.docid);
+        for (const r of vecResults) {
+          docidMap.set(r.filepath, r.docid);
+          if (r.chunkPos !== undefined) {
+            const existing = bestVecChunkPosByFile.get(r.filepath);
+            if (!existing || r.score > existing.score) {
+              bestVecChunkPosByFile.set(r.filepath, { pos: r.chunkPos, score: r.score });
+            }
+          }
+        }
         rankedLists.push(vecResults.map(r => ({
           file: r.filepath, displayPath: r.displayPath,
           title: r.title, body: r.body || "", score: r.score,
@@ -7573,6 +6865,7 @@ export async function executeHybridRetrieval(
           source: "vec",
           queryType: vecQueries[i]!.queryType,
           query: vecQueries[i]!.text,
+          ...(queryHasCjk ? { hasCjk: true } : {}),
         });
       }
     }
@@ -7592,71 +6885,139 @@ export async function executeHybridRetrieval(
     }
   }
 
-  // Step 4: RRF fusion — original-query FTS and vector lists get 2x weight;
-  // expansion-derived lists stay at 1x independent of insertion order.
-  const weights = getHybridRrfWeights(rankedListMeta);
-  const fused = reciprocalRankFusion(rankedLists, weights);
-  const rrfTraceByFile = explain ? buildRrfTrace(rankedLists, weights, rankedListMeta) : null;
+  // Step 4: Hybrid fusion
+  // - Two-way CJK without expansion: Convex score fusion (0.85 Vec + 0.15 BM25,
+  //   nudged to 0.20 when identifiers/numbers/quotes are present).
+  // - Multi-way / English: weighted RRF with top_rank_bonus.
+  const useConvex = shouldUseConvexFusion(query, rankedListMeta);
+  let fused: RankedResult[];
+  let rrfTraceByFile: Map<string, RRFScoreTrace> | null = null;
+  let convexTraceByFile: Map<string, ConvexTrace> | null = null;
+
+  if (useConvex) {
+    const convexOut = fuseConvexTwoWay(query, rankedLists, rankedListMeta, initialFtsMeta?.rankScores);
+    fused = convexOut.results;
+    convexTraceByFile = explain ? convexOut.traceByFile : null;
+  } else {
+    const weights = getHybridRrfWeights(rankedListMeta);
+    fused = reciprocalRankFusion(rankedLists, weights);
+    rrfTraceByFile = explain ? buildRrfTrace(rankedLists, weights, rankedListMeta) : null;
+  }
   const candidates = fused.slice(0, candidateLimit);
 
   if (candidates.length === 0) return [];
 
-  // Step 5: Chunk documents, pick best chunk per doc for reranking.
-  // Reranking full bodies is O(tokens) — the critical perf lesson that motivated this refactor.
-  const queryTerms = query.toLowerCase().split(/\s+/).filter(t => t.length > 2);
+  const buildExplainData = (
+    file: string,
+    rrfRank: number,
+    positionScore: number,
+    rerankScore: number,
+    rerankRank: number,
+    blendedScore: number,
+  ): HybridQueryExplain | undefined => {
+    if (!explain) return undefined;
+    if (useConvex) {
+      const cTrace = convexTraceByFile?.get(file);
+      return {
+        fusionMode: "convex",
+        ftsScores: cTrace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
+        vectorScores: cTrace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
+        rrf: {
+          rank: rrfRank,
+          positionScore,
+          baseScore: cTrace?.totalScore ?? 0,
+          topRankBonus: 0,
+          totalScore: cTrace?.totalScore ?? 0,
+          contributions: cTrace?.contributions.map(c => ({
+            listIndex: c.listIndex,
+            source: c.source,
+            queryType: c.queryType,
+            query: c.query,
+            rank: c.rank,
+            weight: c.weight,
+            backendScore: c.backendScore,
+            rrfContribution: c.contribution,
+          })) ?? [],
+        },
+        ...(cTrace ? {
+          convex: {
+            vecNorm: cTrace.vecNorm,
+            ftsNorm: cTrace.ftsNorm,
+            wFts: cTrace.wFts,
+            totalScore: cTrace.totalScore,
+          },
+        } : {}),
+        rerankScore,
+        rerankRank,
+        blendedScore,
+      };
+    }
+    const trace = rrfTraceByFile?.get(file);
+    return {
+      fusionMode: "rrf",
+      ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
+      vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
+      rrf: {
+        rank: rrfRank,
+        positionScore,
+        baseScore: trace?.baseScore ?? 0,
+        topRankBonus: trace?.topRankBonus ?? 0,
+        totalScore: trace?.totalScore ?? 0,
+        contributions: trace?.contributions ?? [],
+      },
+      rerankScore,
+      rerankRank,
+      blendedScore,
+    };
+  };
+
+  // Step 5: Pick best passage per candidate doc for reranking.
+  // Priority 1: vector hits slice directly at `bestVecChunkPos` (zero earlier overlap tail).
+  // Priority 2: BM25-only docs chunk and score via CJK-aware `extractQueryTerms()`.
+  // Attaches Markdown heading-path header to rerankText so rerankers see section context.
   const intentTerms = intent ? extractIntentTerms(intent) : [];
-  const docChunkMap = new Map<string, { chunks: { text: string; pos: number }[]; bestIdx: number }>();
+  const dictSnapshot = getPublishedDbZhDictSnapshot(store.db);
+  const docChunkMap = new Map<string, {
+    bestChunk: { text: string; pos: number };
+    rerankText: string;
+  }>();
 
   const chunkStrategy = options.chunkStrategy;
   for (const cand of candidates) {
     signal?.throwIfAborted();
-    const chunks = await chunkDocumentAsync(cand.body, undefined, undefined, undefined, cand.file, chunkStrategy);
+    const bestVecPos = bestVecChunkPosByFile.get(cand.file)?.pos;
+    const chunks = bestVecPos !== undefined
+      ? []
+      : await chunkDocumentAsync(cand.body, undefined, undefined, undefined, cand.file, chunkStrategy);
     signal?.throwIfAborted();
-    if (chunks.length === 0) continue;
+    if (bestVecPos === undefined && chunks.length === 0) continue;
 
-    // Pick chunk with most keyword overlap (fallback: first chunk)
-    // Intent terms contribute at INTENT_WEIGHT_CHUNK (0.5) relative to query terms (1.0)
-    let bestIdx = 0;
-    let bestScore = -1;
-    for (let i = 0; i < chunks.length; i++) {
-      const chunkLower = chunks[i]!.text.toLowerCase();
-      let score = queryTerms.reduce((acc, term) => acc + (chunkLower.includes(term) ? 1 : 0), 0);
-      for (const term of intentTerms) {
-        if (chunkLower.includes(term)) score += INTENT_WEIGHT_CHUNK;
-      }
-      if (score > bestScore) { bestScore = score; bestIdx = i; }
-    }
-
-    docChunkMap.set(cand.file, { chunks, bestIdx });
+    const selected = selectBestChunkForRerank({
+      chunks,
+      body: cand.body,
+      filepath: cand.file,
+      title: cand.title,
+      query,
+      intentTerms,
+      intentWeight: INTENT_WEIGHT_CHUNK,
+      bestVecChunkPos: bestVecPos,
+      dictInput: dictSnapshot,
+    });
+    docChunkMap.set(cand.file, { bestChunk: selected.bestChunk, rerankText: selected.rerankText });
   }
 
   if (skipRerank) {
-    // Skip LLM reranking — return candidates scored by RRF only
+    // Skip LLM reranking — return candidates scored by fusion rank (consistent 1/rank
+    // scale for minScore regardless of RRF vs Convex; raw Convex metrics live in explain).
     const seenFiles = new Set<string>();
     const rrfResults = candidates
       .map((cand, i) => {
         const chunkInfo = docChunkMap.get(cand.file);
-        const bestIdx = chunkInfo?.bestIdx ?? 0;
-        const bestChunk = chunkInfo?.chunks[bestIdx]?.text || cand.body || "";
-        const bestChunkPos = chunkInfo?.chunks[bestIdx]?.pos || 0;
+        const bestChunk = chunkInfo?.bestChunk.text || cand.body || "";
+        const bestChunkPos = chunkInfo?.bestChunk.pos || 0;
         const rrfRank = i + 1;
         const rrfScore = 1 / rrfRank;
-        const trace = rrfTraceByFile?.get(cand.file);
-        const explainData: HybridQueryExplain | undefined = explain ? {
-          ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
-          vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
-          rrf: {
-            rank: rrfRank,
-            positionScore: rrfScore,
-            baseScore: trace?.baseScore ?? 0,
-            topRankBonus: trace?.topRankBonus ?? 0,
-            totalScore: trace?.totalScore ?? 0,
-            contributions: trace?.contributions ?? [],
-          },
-          rerankScore: 0,
-          rerankRank: 0,
-          blendedScore: rrfScore,
-        } : undefined;
+        const explainData = buildExplainData(cand.file, rrfRank, rrfScore, 0, 0, rrfScore);
 
         return {
           file: cand.file,
@@ -7683,12 +7044,12 @@ export async function executeHybridRetrieval(
     return results;
   }
 
-  // Step 6: Rerank chunks (NOT full bodies)
+  // Step 6: Rerank chunks (NOT full bodies), with heading-path header attached
   const chunksToRerank: { file: string; text: string }[] = [];
   for (const cand of candidates) {
     const chunkInfo = docChunkMap.get(cand.file);
     if (chunkInfo) {
-      chunksToRerank.push({ file: cand.file, text: chunkInfo.chunks[chunkInfo.bestIdx]!.text });
+      chunksToRerank.push({ file: cand.file, text: chunkInfo.rerankText });
     }
   }
 
@@ -7698,7 +7059,7 @@ export async function executeHybridRetrieval(
   signal?.throwIfAborted();
   hooks?.onRerankDone?.(Date.now() - rerankStart);
 
-  // Step 7: Fuse RRF rank with reranker rank
+  // Step 7: Fuse retrieval rank with reranker rank
   const candidateMap = new Map(candidates.map(c => [c.file, {
     displayPath: c.displayPath, title: c.title, body: c.body,
   }]));
@@ -7710,25 +7071,9 @@ export async function executeHybridRetrieval(
 
     const candidate = candidateMap.get(r.file);
     const chunkInfo = docChunkMap.get(r.file);
-    const bestIdx = chunkInfo?.bestIdx ?? 0;
-    const bestChunk = chunkInfo?.chunks[bestIdx]?.text || candidate?.body || "";
-    const bestChunkPos = chunkInfo?.chunks[bestIdx]?.pos || 0;
-    const trace = rrfTraceByFile?.get(r.file);
-    const explainData: HybridQueryExplain | undefined = explain ? {
-      ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],
-      vectorScores: trace?.contributions.filter(c => c.source === "vec").map(c => c.backendScore) ?? [],
-      rrf: {
-        rank: rrfRank,
-        positionScore,
-        baseScore: trace?.baseScore ?? 0,
-        topRankBonus: trace?.topRankBonus ?? 0,
-        totalScore: trace?.totalScore ?? 0,
-        contributions: trace?.contributions ?? [],
-      },
-      rerankScore: r.score,
-      rerankRank,
-      blendedScore,
-    } : undefined;
+    const bestChunk = chunkInfo?.bestChunk.text || candidate?.body || "";
+    const bestChunkPos = chunkInfo?.bestChunk.pos || 0;
+    const explainData = buildExplainData(r.file, rrfRank, positionScore, r.score, rerankRank, blendedScore);
 
     return {
       file: r.file,
@@ -7858,9 +7203,10 @@ export async function vectorSearchQuery(
   const hasVectors = hasVectorIndex(store.db);
   if (!hasVectors) return [];
 
-  // Expand query — filter to vec/hyde only (lex queries target FTS, not vector)
+  // Expand query — filter to vec/hyde only (skip English expansion for CJK queries)
   const expandStart = Date.now();
-  const allExpanded = await store.expandQuery(query);
+  const skipCjkExpansion = shouldSkipExpansionForQuery(query, store.llm?.generateModelName, DEFAULT_GENERATE_MODEL_URI);
+  const allExpanded = skipCjkExpansion ? [] : await store.expandQuery(query);
   const vecExpanded = allExpanded.filter(q => q.type !== 'lex');
   options?.hooks?.onExpand?.(query, vecExpanded, Date.now() - expandStart);
 
@@ -7977,6 +7323,8 @@ export async function structuredSearch(
   const rankedLists: RankedResult[][] = [];
   const rankedListMeta: RankedListMeta[] = [];
   const docidMap = new Map<string, string>(); // filepath -> docid
+  const bestVecChunkPosByFile = new Map<string, { pos: number; score: number }>();
+  const matchedLexQueriesByFile = new Map<string, string[]>();
   const hasVectors = hasVectorIndex(store.db);
 
   // Each search yields ONE ranked list over the union of the named collections
@@ -7988,7 +7336,15 @@ export async function structuredSearch(
     if (search.type === 'lex') {
       const ftsResults = store.searchFTS(search.query, 20, collections, filter);
       if (ftsResults.length > 0) {
-        for (const r of ftsResults) docidMap.set(r.filepath, r.docid);
+        for (const r of ftsResults) {
+          docidMap.set(r.filepath, r.docid);
+          let list = matchedLexQueriesByFile.get(r.filepath);
+          if (!list) {
+            list = [];
+            matchedLexQueriesByFile.set(r.filepath, list);
+          }
+          list.push(search.query);
+        }
         rankedLists.push(ftsResults.map(r => ({
           file: r.filepath, displayPath: r.displayPath,
           title: r.title, body: r.body || "", score: r.score,
@@ -8031,7 +7387,15 @@ export async function structuredSearch(
         );
         signal?.throwIfAborted();
         if (vecResults.length > 0) {
-          for (const r of vecResults) docidMap.set(r.filepath, r.docid);
+          for (const r of vecResults) {
+            docidMap.set(r.filepath, r.docid);
+            if (r.chunkPos !== undefined) {
+              const existing = bestVecChunkPosByFile.get(r.filepath);
+              if (!existing || r.score > existing.score) {
+                bestVecChunkPosByFile.set(r.filepath, { pos: r.chunkPos, score: r.score });
+              }
+            }
+          }
           rankedLists.push(vecResults.map(r => ({
             file: r.filepath, displayPath: r.displayPath,
             title: r.title, body: r.body || "", score: r.score,
@@ -8059,36 +7423,44 @@ export async function structuredSearch(
   hooks?.onExpand?.("", [], 0); // Signal no expansion (pre-expanded)
   signal?.throwIfAborted();
 
-  // Step 4: Chunk documents, pick best chunk per doc for reranking
-  // Use first lex query as the "query" for keyword matching, or first vec if no lex
+  // Step 4: Pick best passage per doc for reranking.
+  // Vector hits slice directly at `bestVecChunkPos`; BM25-only docs match against
+  // the actual `lex` clause(s) that recalled them (not only the first lex clause).
   const primaryQuery = searches.find(s => s.type === 'lex')?.query
     || searches.find(s => s.type === 'vec')?.query
     || searches[0]?.query || "";
-  const queryTerms = primaryQuery.toLowerCase().split(/\s+/).filter(t => t.length > 2);
   const intentTerms = intent ? extractIntentTerms(intent) : [];
-  const docChunkMap = new Map<string, { chunks: { text: string; pos: number }[]; bestIdx: number }>();
+  const dictSnapshot = getPublishedDbZhDictSnapshot(store.db);
+  const docChunkMap = new Map<string, {
+    bestChunk: { text: string; pos: number };
+    rerankText: string;
+  }>();
   const ssChunkStrategy = options?.chunkStrategy;
 
   for (const cand of candidates) {
     signal?.throwIfAborted();
-    const chunks = await chunkDocumentAsync(cand.body, undefined, undefined, undefined, cand.file, ssChunkStrategy);
+    const bestVecPos = bestVecChunkPosByFile.get(cand.file)?.pos;
+    const chunks = bestVecPos !== undefined
+      ? []
+      : await chunkDocumentAsync(cand.body, undefined, undefined, undefined, cand.file, ssChunkStrategy);
     signal?.throwIfAborted();
-    if (chunks.length === 0) continue;
+    if (bestVecPos === undefined && chunks.length === 0) continue;
 
-    // Pick chunk with most keyword overlap
-    // Intent terms contribute at INTENT_WEIGHT_CHUNK (0.5) relative to query terms (1.0)
-    let bestIdx = 0;
-    let bestScore = -1;
-    for (let i = 0; i < chunks.length; i++) {
-      const chunkLower = chunks[i]!.text.toLowerCase();
-      let score = queryTerms.reduce((acc, term) => acc + (chunkLower.includes(term) ? 1 : 0), 0);
-      for (const term of intentTerms) {
-        if (chunkLower.includes(term)) score += INTENT_WEIGHT_CHUNK;
-      }
-      if (score > bestScore) { bestScore = score; bestIdx = i; }
-    }
+    const matchedLex = matchedLexQueriesByFile.get(cand.file);
+    const passageQuery = matchedLex && matchedLex.length > 0 ? matchedLex.join(" ") : primaryQuery;
 
-    docChunkMap.set(cand.file, { chunks, bestIdx });
+    const selected = selectBestChunkForRerank({
+      chunks,
+      body: cand.body,
+      filepath: cand.file,
+      title: cand.title,
+      query: passageQuery,
+      intentTerms,
+      intentWeight: INTENT_WEIGHT_CHUNK,
+      bestVecChunkPos: bestVecPos,
+      dictInput: dictSnapshot,
+    });
+    docChunkMap.set(cand.file, { bestChunk: selected.bestChunk, rerankText: selected.rerankText });
   }
 
   if (skipRerank) {
@@ -8097,9 +7469,8 @@ export async function structuredSearch(
     const rrfResults = candidates
       .map((cand, i) => {
         const chunkInfo = docChunkMap.get(cand.file);
-        const bestIdx = chunkInfo?.bestIdx ?? 0;
-        const bestChunk = chunkInfo?.chunks[bestIdx]?.text || cand.body || "";
-        const bestChunkPos = chunkInfo?.chunks[bestIdx]?.pos || 0;
+        const bestChunk = chunkInfo?.bestChunk.text || cand.body || "";
+        const bestChunkPos = chunkInfo?.bestChunk.pos || 0;
         const rrfRank = i + 1;
         const rrfScore = 1 / rrfRank;
         const trace = rrfTraceByFile?.get(cand.file);
@@ -8144,12 +7515,12 @@ export async function structuredSearch(
     return results;
   }
 
-  // Step 5: Rerank chunks
+  // Step 5: Rerank chunks (with heading-path header attached)
   const chunksToRerank: { file: string; text: string }[] = [];
   for (const cand of candidates) {
     const chunkInfo = docChunkMap.get(cand.file);
     if (chunkInfo) {
-      chunksToRerank.push({ file: cand.file, text: chunkInfo.chunks[chunkInfo.bestIdx]!.text });
+      chunksToRerank.push({ file: cand.file, text: chunkInfo.rerankText });
     }
   }
 
@@ -8171,9 +7542,8 @@ export async function structuredSearch(
 
     const candidate = candidateMap.get(r.file);
     const chunkInfo = docChunkMap.get(r.file);
-    const bestIdx = chunkInfo?.bestIdx ?? 0;
-    const bestChunk = chunkInfo?.chunks[bestIdx]?.text || candidate?.body || "";
-    const bestChunkPos = chunkInfo?.chunks[bestIdx]?.pos || 0;
+    const bestChunk = chunkInfo?.bestChunk.text || candidate?.body || "";
+    const bestChunkPos = chunkInfo?.bestChunk.pos || 0;
     const trace = rrfTraceByFile?.get(r.file);
     const explainData: HybridQueryExplain | undefined = explain ? {
       ftsScores: trace?.contributions.filter(c => c.source === "fts").map(c => c.backendScore) ?? [],

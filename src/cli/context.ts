@@ -8,7 +8,7 @@ import { RemoteEmbedder, isRemoteEmbedModel } from "../remote-embed.js";
 import { JevReranker, isJevModel } from "../jev.js";
 import { setDefaultLlamaCpp, LlamaCpp, resolveModels } from "../llm.js";
 import { loadConfig, updateConfig, withConfigLocked, type CollectionConfig } from "../collections.js";
-import { localConfigIsFullyTrusted } from "./config-trust.js";
+import { isConfigTrusted, localConfigIsFullyTrusted, sanitizeConfigForTrust } from "./config-trust.js";
 
 // =============================================================================
 // Store/DB lifecycle (no legacy singletons in store.ts)
@@ -29,14 +29,14 @@ export function getStore(): ReturnType<typeof createStore> {
     try {
       config = loadConfig();
     } catch {
-      // Keep diagnostics available for invalid YAML. Valid but unsafe remote
-      // selections already failed above, outside this parse-only catch.
-      store = createStore(storeDbPathOverride);
+      // Keep diagnostics available for invalid YAML without reading any stale
+      // untrusted `zh_dict` stored in SQLite.
+      store = createStore(storeDbPathOverride, { deferFtsRebuild: true });
       return store;
     }
     // Untrusted project-local custom model URIs/options must not be loaded;
     // status still displays the YAML values via resolveModelsForCli (#889).
-    const trusted = localConfigIsFullyTrusted();
+    const trusted = isConfigTrusted(config);
     const modelsForLlm = trusted ? activeModels : resolveModels();
     const llm = new LlamaCpp({
       embedModel: modelsForLlm.embed,
@@ -45,9 +45,13 @@ export function getStore(): ReturnType<typeof createStore> {
       rerankModel: modelsForLlm.rerank,
       rerankOptions: trusted ? config.models?.rerankOptions : undefined,
     });
-    store = createStore(storeDbPathOverride);
-    // Sync YAML config into SQLite store_collections so store.ts reads from DB.
-    withConfigLocked((fresh) => syncConfigToDb(store!.db, fresh));
+    // Defer FTS initialization until AFTER the locked, trust-sanitized config
+    // has been synced to SQLite so a previously mirrored `store_config.zh_dict`
+    // is stripped before FTS reads any dictionary file on reopen.
+    store = createStore(storeDbPathOverride, { deferFtsRebuild: true });
+    withConfigLocked((fresh) => {
+      syncConfigToDb(store!.db, sanitizeConfigForTrust(fresh));
+    });
     setDefaultLlamaCpp(llm);
     store.llm = llm;
   }
@@ -63,7 +67,7 @@ export function resyncConfig(): void {
   const s = getStore();
   withConfigLocked((config) => {
     invalidateConfigHash(s.db);
-    syncConfigToDb(s.db, config);
+    syncConfigToDb(s.db, sanitizeConfigForTrust(config));
   });
 }
 
@@ -119,7 +123,7 @@ function ensureVecTable(_db: Database, dimensions: number): void {
 }
 
 function resolveAndValidateConfiguredModels(config: CollectionConfig): { embed: string; generate: string; rerank: string } {
-  const models = resolveModels(config.models);
+  const models = resolveModels(config.models, config.lang);
   const current = config.models ?? {};
   // Invalid remote selection must fail closed, never fall back to local ML.
   if (isRemoteEmbedModel(models.embed)) new RemoteEmbedder(models.embed, current.embedOptions);
@@ -127,6 +131,52 @@ function resolveAndValidateConfiguredModels(config: CollectionConfig): { embed: 
   if (isJevModel(models.rerank)) new JevReranker(models.rerank, current.rerankOptions);
   else if (current.rerankOptions !== undefined) throw new Error("rerankOptions requires a remote rerank model (typesafe:model or http[s]://endpoint#model)");
   return models;
+}
+
+function computePersistedModelPatch(config: CollectionConfig): {
+  nextModels: NonNullable<CollectionConfig["models"]>;
+  needsWrite: boolean;
+} {
+  const persisted = resolveModels(config.models, config.lang, { ignoreEnv: true });
+  const current = config.models ?? {};
+  const nextModels: NonNullable<CollectionConfig["models"]> = { ...current };
+  let needsWrite = false;
+
+  // Never materialize a generated default into index.yml for a slot that is
+  // currently overridden by a QMD_*_MODEL env var: doing so would cause the
+  // newly written config pin to shadow the env override on the very next
+  // resolution in the same CLI invocation (and never burn the env var either).
+  if (current.embed === undefined) {
+    if (!process.env.QMD_EMBED_MODEL) {
+      nextModels.embed = persisted.embed;
+      needsWrite = true;
+    }
+  } else if (current.embed !== persisted.embed) {
+    nextModels.embed = persisted.embed;
+    needsWrite = true;
+  }
+
+  if (current.generate === undefined) {
+    if (!process.env.QMD_GENERATE_MODEL) {
+      nextModels.generate = persisted.generate;
+      needsWrite = true;
+    }
+  } else if (current.generate !== persisted.generate) {
+    nextModels.generate = persisted.generate;
+    needsWrite = true;
+  }
+
+  if (current.rerank === undefined) {
+    if (!process.env.QMD_RERANK_MODEL) {
+      nextModels.rerank = persisted.rerank;
+      needsWrite = true;
+    }
+  } else if (current.rerank !== persisted.rerank) {
+    nextModels.rerank = persisted.rerank;
+    needsWrite = true;
+  }
+
+  return { nextModels, needsWrite };
 }
 
 export function ensureModelsConfiguredForCli(): { embed: string; generate: string; rerank: string } {
@@ -137,11 +187,14 @@ export function ensureModelsConfiguredForCli(): { embed: string; generate: strin
     return resolveModels(); // Doctor reports the parse error without loading ML.
   }
   let models = resolveAndValidateConfiguredModels(config);
-  const current = config.models ?? {};
-  if (current.embed !== models.embed || current.generate !== models.generate || current.rerank !== models.rerank) {
+  const initialPatch = computePersistedModelPatch(config);
+  if (initialPatch.needsWrite) {
     updateConfig((latest) => {
       models = resolveAndValidateConfiguredModels(latest);
-      latest.models = { ...latest.models, ...models };
+      const lockedPatch = computePersistedModelPatch(latest);
+      if (lockedPatch.needsWrite) {
+        latest.models = lockedPatch.nextModels;
+      }
     });
   }
   return models;

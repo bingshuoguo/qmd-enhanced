@@ -107,7 +107,7 @@ describe("explicit remote embeddings", () => {
     expect(new LlamaCpp({ embedModel: DEFAULT_EMBED_MODEL }).embedModelName).toBe(DEFAULT_EMBED_MODEL);
     expect(formatQueryForEmbedding("x", DEFAULT_EMBED_MODEL)).toBe("task: search result | query: x");
     expect(formatDocForEmbedding("x", "t", DEFAULT_EMBED_MODEL)).toBe("title: t | text: x");
-    expect(getEmbeddingFingerprint(DEFAULT_EMBED_MODEL)).toBe("c37385");
+    expect(getEmbeddingFingerprint(DEFAULT_EMBED_MODEL)).toBe("5371dc");
   });
 
   test("explicit remote embeddings do not relax the local CI guard", async () => {
@@ -330,5 +330,42 @@ describe("explicit remote embeddings", () => {
     for (const embedOptions of [{ apiKeyEnv: "KEY_TWO", dimensions: 2, revision: "v1" }, { apiKeyEnv: "KEY_ONE", dimensions: 3, revision: "v1" }, { apiKeyEnv: "KEY_ONE", dimensions: 2, revision: "v2" }]) {
       expect(sensitiveDigest({ ...configured, models: { embed: uri, embedOptions } }, "/project/.qmd/index.yml", builtins)).not.toBe(approved);
     }
+  });
+
+  test("remote v1 keeps exact legacy 3600/3060 chunk boundaries for Chinese text without calling local tokenizer", async () => {
+    const native = forbidNative();
+    const sentPayloads: string[][] = [];
+    const http = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { model: string; input: string[] };
+      sentPayloads.push(body.input);
+      return new Response(JSON.stringify({
+        model: body.model,
+        data: body.input.map((_, index) => ({ index, embedding: [1, 0] })),
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    const f = fixture();
+    const zhBody = "中文测试文档内容。".repeat(550); // 4950 chars with Chinese sentence endings, no newlines
+    writeFileSync(join(f.docs, "zh-long.md"), zhBody);
+    const store = await open(f);
+    await store.update();
+    await store.embed();
+
+    const rows = store.internal.db.prepare(`
+      SELECT cv.seq, cv.pos
+      FROM content_vectors cv
+      JOIN documents d ON d.hash = cv.hash
+      WHERE d.path = 'zh-long.md' AND d.active = 1
+      ORDER BY cv.seq
+    `).all() as { seq: number; pos: number }[];
+    // Legacy v1 boundaries: chunk 0 at pos 0 (len 3600), chunk 1 at pos 3060 (3600 - 540)
+    expect(rows).toEqual([
+      { seq: 0, pos: 0 },
+      { seq: 1, pos: 3060 },
+    ]);
+    expect(native.tokenize).not.toHaveBeenCalled();
+    expect(sentPayloads.flat().some(p => p.includes(zhBody.slice(0, 3600)))).toBe(true);
+    expect(sentPayloads.flat().some(p => p.includes(zhBody.slice(3060)))).toBe(true);
+    http.mockRestore();
   });
 });

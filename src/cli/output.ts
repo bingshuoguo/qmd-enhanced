@@ -16,6 +16,7 @@ import { escapeCSV, type OutputFormat } from "./formatter.js";
 import { loadConfig } from "../collections.js";
 import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";
 import { getDb, getActiveIndexName } from "./context.js";
+import { getPublishedDbZhDictSnapshot } from "../fts-index.js";
 import { renderFullPath, warnUnresolvedFullPaths } from "./commands/docs.js";
 
 export type OutputOptions = {
@@ -132,6 +133,10 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
     return;
   }
 
+  // Snippets tokenize Han queries with the store's published dictionary, not
+  // a fresh read of QMD_ZH_DICT_PATH per row.
+  const dictSnapshot = getPublishedDbZhDictSnapshot(getDb());
+
   // Helper to create qmd:// URI from displayPath
   const toQmdPath = (displayPath: string) => {
     const [collectionName, ...segments] = displayPath.split("/");
@@ -182,7 +187,7 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
     // JSON output for LLM consumption
     const output = filtered.map(row => {
       const docid = row.docid || (row.hash ? row.hash.slice(0, 6) : undefined);
-      const snippetInfo = extractSnippet(row.body, query, 300, row.chunkPos, row.chunkLen, opts.intent);
+      const snippetInfo = extractSnippet(row.body, query, 300, row.chunkPos, row.chunkLen, opts.intent, dictSnapshot);
       let body = opts.full ? row.body : undefined;
       let snippet = !opts.full ? snippetInfo.snippet : undefined;
       if (opts.lineNumbers) {
@@ -225,7 +230,7 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
     for (let i = 0; i < filtered.length; i++) {
       const row = filtered[i];
       if (!row) continue;
-      const { line, snippet } = extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent);
+      const { line, snippet } = extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent, dictSnapshot);
       const docid = row.docid || (row.hash ? row.hash.slice(0, 6) : undefined);
 
       // Line 1: filepath with docid
@@ -286,12 +291,28 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
           .join(" | ");
 
         console.log(`${c.dim}Explain: fts=[${ftsScores}] vec=[${vecScores}]${c.reset}`);
-        console.log(`${c.dim}  RRF: total=${formatExplainNumber(explain.rrf.totalScore)} base=${formatExplainNumber(explain.rrf.baseScore)} bonus=${formatExplainNumber(explain.rrf.topRankBonus)} rank=${explain.rrf.rank}${c.reset}`);
-        console.log(explain.rerankRank > 0
-          ? `${c.dim}  Fusion: rrf#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
-          : `${c.dim}  No rerank: score = 1/rrf#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)}${c.reset}`);
-        if (contribSummary.length > 0) {
-          console.log(`${c.dim}  Top RRF contributions: ${contribSummary}${c.reset}`);
+        if (explain.fusionMode === "convex" && explain.convex) {
+          const wVec = 1 - explain.convex.wFts;
+          console.log(
+            `${c.dim}  Convex: total=${formatExplainNumber(explain.convex.totalScore)} ` +
+            `(${formatExplainNumber(wVec)}*vecNorm[${formatExplainNumber(explain.convex.vecNorm)}] + ` +
+            `${formatExplainNumber(explain.convex.wFts)}*ftsNorm[${formatExplainNumber(explain.convex.ftsNorm)}]) ` +
+            `rank=${explain.rrf.rank}${c.reset}`
+          );
+          console.log(explain.rerankRank > 0
+            ? `${c.dim}  Fusion: convex#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
+            : `${c.dim}  No rerank: score = 1/convex#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)} (convex=${formatExplainNumber(explain.convex.totalScore)})${c.reset}`);
+          if (contribSummary.length > 0) {
+            console.log(`${c.dim}  Top Convex contributions: ${contribSummary}${c.reset}`);
+          }
+        } else {
+          console.log(`${c.dim}  RRF: total=${formatExplainNumber(explain.rrf.totalScore)} base=${formatExplainNumber(explain.rrf.baseScore)} bonus=${formatExplainNumber(explain.rrf.topRankBonus)} rank=${explain.rrf.rank}${c.reset}`);
+          console.log(explain.rerankRank > 0
+            ? `${c.dim}  Fusion: rrf#${explain.rrf.rank} + rerank#${explain.rerankRank} (rerank=${formatExplainNumber(explain.rerankScore)}) = ${formatExplainNumber(explain.blendedScore)}${c.reset}`
+            : `${c.dim}  No rerank: score = 1/rrf#${explain.rrf.rank} = ${formatExplainNumber(explain.blendedScore)}${c.reset}`);
+          if (contribSummary.length > 0) {
+            console.log(`${c.dim}  Top RRF contributions: ${contribSummary}${c.reset}`);
+          }
         }
       }
       console.log();
@@ -312,7 +333,7 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
       const visiblePath = displayPathFor(row);
       const heading = row.title || visiblePath;
       const docid = row.docid || (row.hash ? row.hash.slice(0, 6) : undefined);
-      let content = opts.full ? row.body : extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent).snippet;
+      let content = opts.full ? row.body : extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent, dictSnapshot).snippet;
       if (opts.lineNumbers) {
         content = addLineNumbers(content);
       }
@@ -328,7 +349,7 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
       const titleAttr = row.title ? ` title="${row.title.replace(/"/g, '&quot;')}"` : "";
       const contextAttr = row.context ? ` context="${row.context.replace(/"/g, '&quot;')}"` : "";
       const docid = row.docid || (row.hash ? row.hash.slice(0, 6) : "");
-      let content = opts.full ? row.body : extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent).snippet;
+      let content = opts.full ? row.body : extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent, dictSnapshot).snippet;
       if (opts.lineNumbers) {
         content = addLineNumbers(content);
       }
@@ -342,7 +363,7 @@ export function outputResults(results: OutputRow[], query: string, opts: OutputO
     // (multi-get's CSV already emits the docid column unconditionally.)
     console.log("docid,score,file,title,context,line,snippet");
     for (const row of filtered) {
-      const { line, snippet } = extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent);
+      const { line, snippet } = extractSnippet(row.body, query, 500, row.chunkPos, row.chunkLen, opts.intent, dictSnapshot);
       let content = opts.full ? row.body : snippet;
       if (opts.lineNumbers) {
         content = addLineNumbers(content, opts.full ? 1 : line);

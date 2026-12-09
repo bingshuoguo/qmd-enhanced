@@ -49,6 +49,7 @@ import { qmdHomedir } from "./paths.js";
 import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./processors.js";
 import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./remote-embed.js";
 import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./jev.js";
+import { normalizeEmbedModelAlias } from "./llm.js";
 
 /** A collection's pre-update hook, as it will be executed. */
 export type UpdateHook = {
@@ -76,6 +77,7 @@ export type SensitiveSnapshot = {
   hooks: UpdateHook[];
   paths: CollectionPath[];
   models: ModelsSnapshot;
+  zhDict?: string;
 };
 
 export type GatedItems = {
@@ -85,6 +87,7 @@ export type GatedItems = {
   models: Array<{ slot: ModelSlot; uri: string }>;
   embedOptions?: Readonly<RemoteEmbedOptions>;
   rerankOptions?: Readonly<JevRerankOptions>;
+  zhDict?: string;
 };
 
 export type BuiltinModels = Required<Pick<ModelsSnapshot, ModelSlot>>;
@@ -180,14 +183,16 @@ export function gatedModels(
 ): Array<{ slot: ModelSlot; uri: string }> {
   const out: Array<{ slot: ModelSlot; uri: string }> = [];
   for (const slot of ["embed", "rerank", "generate"] as const) {
-    const uri = models[slot];
-    if (!uri) continue;
+    const rawUri = models[slot];
+    if (!rawUri) continue;
+    let uri = rawUri;
     if (slot === "embed") {
-      if (typeof uri !== "string") throw new Error("Embedding model must be a single URI string");
+      if (typeof rawUri !== "string") throw new Error("Embedding model must be a single URI string");
+      uri = normalizeEmbedModelAlias(rawUri);
       if (isRemoteEmbedModel(uri)) parseRemoteEmbedUri(uri);
     }
     if (slot === "rerank") {
-      if (typeof uri !== "string") throw new Error("Rerank model must be a single URI string");
+      if (typeof rawUri !== "string") throw new Error("Rerank model must be a single URI string");
       if (isJevModel(uri)) parseJevModel(uri);
     }
     if (uri === builtins[slot]) continue;
@@ -201,6 +206,8 @@ export function gatedItems(
   snapshot: SensitiveSnapshot,
   builtins: BuiltinModels,
 ): GatedItems {
+  const rawZhDict = snapshot.zhDict?.trim();
+  const zhDict = rawZhDict ? resolveConfigCollectionPath(rawZhDict, configPath) : undefined;
   return {
     ...(snapshot.processors?.length ? { processors: snapshot.processors.map(p => ({ collection: p.collection, spec: copyCommandProcessorSpec(p.spec) })) } : {}),
     hooks: snapshot.hooks,
@@ -208,11 +215,12 @@ export function gatedItems(
     models: gatedModels(snapshot.models, builtins),
     ...(snapshot.models.embedOptions !== undefined ? { embedOptions: copyRemoteEmbedOptions(snapshot.models.embedOptions) } : {}),
     ...(snapshot.models.rerankOptions !== undefined ? { rerankOptions: copyJevRerankOptions(snapshot.models.rerankOptions) } : {}),
+    ...(zhDict ? { zhDict } : {}),
   };
 }
 
 export function hasGatedItems(gated: GatedItems): boolean {
-  return !!gated.processors?.length || gated.hooks.length > 0 || gated.paths.length > 0 || gated.models.length > 0 || gated.embedOptions !== undefined || gated.rerankOptions !== undefined;
+  return !!gated.processors?.length || gated.hooks.length > 0 || gated.paths.length > 0 || gated.models.length > 0 || gated.embedOptions !== undefined || gated.rerankOptions !== undefined || gated.zhDict !== undefined;
 }
 
 function byFirst(a: string[], b: string[]): number {
@@ -258,6 +266,7 @@ export function sensitiveDigest(
       .sort(byFirst),
     ...(gated.embedOptions !== undefined ? { embedOptions: gated.embedOptions } : {}),
     ...(gated.rerankOptions !== undefined ? { rerankOptions: gated.rerankOptions } : {}),
+    ...(gated.zhDict !== undefined ? { zhDict: gated.zhDict } : {}),
   });
   return createHash("sha256").update(canonical).digest("hex");
 }

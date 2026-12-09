@@ -296,9 +296,23 @@ await store.close()
 | **重排序（Rerank）** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **生成（查询扩展）** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言/CJK 语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
+可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。中文语料请使用下文的 `lang` 预设。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
 
 远程模型为可选项：`models.embed` 可填 OpenAI 兼容的 API-base URI，`models.rerank` 可填 `typesafe:<model>`；详见 [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional)。上文的基准数据均在本地默认模型下测得。
+
+### 中文 Markdown 检索
+
+中文或中英混合笔记，切换语言预设并重建向量：
+
+```sh
+qmde config set lang zh      # 中英混合仓库用 `multi`
+qmde embed -f                # 用 Qwen3-Embedding-0.6B 重新生成向量
+```
+
+- **BM25**：中文用 jieba 分词（内置技术词典，可选 `zh_dict` 自定义词典），写入 4 列 FTS5 索引（`filepath`、`title`、`headings`、`body`）。中文查询按词覆盖率加权的 BM25 打分；带引号的短语会做有序校验。
+- **分块**：Markdown 在 token 空间内沿标题和代码块边界分块，每个分块携带所在的标题路径。
+- **混合检索**：中文查询跳过英文查询扩展模型，按 `0.85` / `0.15` 融合向量与 BM25 分数（查询含精确标识符或引号短语时 BM25 权重为 `0.20`）。
+- **自定义词典**：`qmde config set zh-dict ~/dict.txt`（jieba 用户词典格式，每行 `词 [词频] [词性]`，`#` 开头为注释，上限 4 MiB）。词典变化时 FTS 索引会自动重建。签入仓库的 `.qmd` 配置里的 `zh_dict` 需要先 `qmde trust` 才会生效。
 
 ---
 
@@ -396,8 +410,18 @@ qmde multi-get "journals/2025-*.md" -l 80 --max-bytes 20480
 
 qmde status                               # Index health, collections, metadata coverage
 qmde doctor                               # Check runtime, sqlite-vec, fingerprints, GPU probe
-qmde init                                 # Create a project-local index in current directory
+qmde init [--lang en|zh|multi]            # Create a project-local index in current directory
 qmde cleanup                              # Vacuum caches/orphans and repack vector partitions
+```
+
+### 语言与词典配置
+
+```sh
+qmde config show                          # Active lang, models, zh_dict, FTS schema/signature
+qmde config set lang zh                   # en | zh | multi (sets the recommended embed model)
+qmde config set embed qwen3-0.6b          # Alias (default, gemma-300m, qwen3-0.6b) or model URI
+qmde config set zh-dict ~/dict.txt        # Custom jieba dictionary
+qmde config unset zh-dict                 # Back to the built-in dictionary
 ```
 
 ### 基准测试（标准 Qrels v2）
@@ -438,6 +462,8 @@ qmde bench finetune/benchmarks/qmd-expansion-scifact-v1 \
 ```yaml
 global_context: "Personal knowledge base"
 editor_uri: "vscode://file/{path}:{line}"   # Optional terminal hyperlink template
+lang: zh                                     # Optional preset: en | zh | multi
+zh_dict: /Users/you/dict.txt                 # Optional custom jieba dictionary
 
 models:                                      # Optional per-role GGUF overrides
   embed: "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf"
@@ -463,6 +489,8 @@ collections:
 | `XDG_CONFIG_HOME` / `XDG_CACHE_HOME` | `~/.config` / `~/.cache` | `index.yml` 和 `index.sqlite` 的基础目录 |
 | `QMD_CONFIG_DIR` | 未设置 | 直接覆盖配置目录（优先级高于 `XDG_CONFIG_HOME`） |
 | `QMD_EMBED_MODEL` | EmbeddingGemma-300M | 覆盖嵌入模型的 GGUF URI |
+| `QMD_ZH_DICT_PATH` | 未设置 | 自定义 jieba 词典，优先级高于 `zh_dict` |
+| `QMD_HYBRID_ZH_FTS_WEIGHT` | `0.15` / `0.20` | 固定中文向量/BM25 分数融合中的 BM25 权重（0–1） |
 | `QMD_LLAMA_GPU` | `auto` | 强制指定 llama.cpp GPU 后端（`metal`、`vulkan`、`cuda`）或设为 `false` |
 | `QMD_FORCE_CPU` | 未设置 | 设为 `1`/`true` 时在 GPU 探测前强制使用 CPU（等同于 `--no-gpu`） |
 | `QMD_EMBED_PARALLELISM` | 自动 | 嵌入/重排序的上下文并行度（`1`–`8`） |

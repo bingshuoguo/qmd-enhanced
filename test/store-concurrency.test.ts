@@ -60,7 +60,7 @@ function expectSchemaIntact(dbPath: string): void {
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger'`)
       .all() as { name: string }[];
     expect(new Set(triggers.map(t => t.name))).toEqual(
-      new Set(["documents_ai", "documents_ad", "documents_au"])
+      new Set(["documents_ad", "documents_au"])
     );
 
     const fts = db
@@ -74,7 +74,7 @@ function expectSchemaIntact(dbPath: string): void {
     const cjkVersion = db
       .prepare(`SELECT value FROM store_config WHERE key = 'fts_cjk_normalized_version'`)
       .get() as { value?: string } | undefined;
-    expect(cjkVersion?.value).toBe("1");
+    expect(cjkVersion?.value).toBe("2");
 
     const leakedShadow = db
       .prepare(`SELECT name FROM sqlite_master WHERE name LIKE 'documents_fts_rebuild%'`)
@@ -87,26 +87,27 @@ function expectSchemaIntact(dbPath: string): void {
 
 describe("concurrent store initialization", () => {
   test("FTS table create is serialized (IF NOT EXISTS + BEGIN IMMEDIATE)", () => {
+    const ftsIndexSrc = readFileSync(join(projectRoot, "src", "fts-index.ts"), "utf8");
     const storeSrc = readFileSync(join(projectRoot, "src", "store.ts"), "utf8");
-    const startIdx = storeSrc.indexOf("const DOCUMENTS_FTS_DDL");
-    const ensureIdx = storeSrc.indexOf("function ensureDocumentsFtsSchema(");
-    const endIdx = storeSrc.indexOf("function cjkRebuildVersion(", ensureIdx);
-    expect(startIdx).toBeGreaterThan(-1);
-    expect(ensureIdx).toBeGreaterThan(startIdx);
+    const ddlIdx = ftsIndexSrc.indexOf("export function buildDocumentsFtsDdl(");
+    const ensureIdx = ftsIndexSrc.indexOf("export function ensureDocumentsFtsSchema(");
+    const endIdx = ftsIndexSrc.indexOf("export function getStoredFtsTokenizerSignature(", ensureIdx);
+    expect(ddlIdx).toBeGreaterThan(-1);
+    expect(ensureIdx).toBeGreaterThan(ddlIdx);
     expect(endIdx).toBeGreaterThan(ensureIdx);
 
-    const createBody = storeSrc.slice(startIdx, ensureIdx)
+    const createBody = ftsIndexSrc.slice(ddlIdx, ensureIdx)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map(line => line.replace(/\/\/.*$/, ""))
       .join("\n");
-    const ensureBody = storeSrc.slice(ensureIdx, endIdx)
+    const ensureBody = ftsIndexSrc.slice(ensureIdx, endIdx)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map(line => line.replace(/\/\/.*$/, ""))
       .join("\n");
 
-    expect(createBody).toMatch(/CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts/);
+    expect(createBody).toContain("IF NOT EXISTS");
     expect(createBody).toContain("isAlreadyExistsError");
     expect(ensureBody).toContain("BEGIN IMMEDIATE");
     expect(ensureBody).toContain("createDocumentsFtsTable");

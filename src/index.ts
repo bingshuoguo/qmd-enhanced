@@ -76,6 +76,7 @@ import {
 } from "./store.js";
 import {
   LlamaCpp,
+  resolveEmbedModel,
   withLLMSessionForLlm,
 } from "./llm.js";
 export { RemoteEmbedder } from "./remote-embed.js";
@@ -694,8 +695,12 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
 
   // Create a per-store LlamaCpp instance — lazy-loads models on first use,
   // auto-unloads after 5 min inactivity to free VRAM.
+  // Match CLI model resolution so `lang: zh` / `lang: multi` works identically in SDK.
+  const resolvedEmbedModel = configuredConfig?.models?.embed !== undefined || configuredConfig?.lang !== undefined
+    ? resolveEmbedModel(configuredConfig.models, configuredConfig.lang)
+    : undefined;
   const llm = new LlamaCpp({
-    embedModel: configuredConfig?.models?.embed,
+    embedModel: resolvedEmbedModel,
     embedOptions: configuredConfig?.models?.embedOptions,
     generateModel: configuredConfig?.models?.generate,
     rerankModel: configuredConfig?.models?.rerank,
