@@ -13,7 +13,6 @@ import {
   updateConfig,
   withConfigLocked,
   type CollectionConfig,
-  type LanguageProfile,
 } from "../../collections.js";
 import {
   CHUNKER_VERSION,
@@ -31,7 +30,7 @@ import { qmdHomedir } from "../../paths.js";
 import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import { c } from "../term.js";
-import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels } from "../../core/model-presets.js";
+import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels, type LanguagePreset } from "../../core/model-presets.js";
 
 function expandHomePath(raw: string): string {
   const trimmed = raw.trim();
@@ -147,7 +146,7 @@ export function configShow(): void {
 }
 
 export function configSetLang(rawLang: string): void {
-  const lang: LanguageProfile = parseLanguagePreset(rawLang);
+  const lang: LanguagePreset = parseLanguagePreset(rawLang);
   const targetEmbed = defaultEmbedModelForLang(lang);
 
   updateConfig((cfg) => {

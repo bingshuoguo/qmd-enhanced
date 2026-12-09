@@ -35,6 +35,7 @@ import YAML from "yaml";
 import type { RemoteEmbedOptions } from "./remote-embed.js";
 import type { JevRerankOptions } from "./jev.js";
 import type { CommandProcessorSpec } from "./processors.js";
+import type { LanguagePreset } from "./core/model-presets.js";
 
 // ============================================================================
 // Types
@@ -71,8 +72,6 @@ export interface ModelsConfig {
   generate?: string;
 }
 
-export type LanguageProfile = "en" | "zh" | "multi";
-
 /**
  * The complete configuration file structure
  */
@@ -82,7 +81,7 @@ export interface CollectionConfig {
   editor_uri_template?: string;               // Alias for editor_uri
   editorUri?: string;                         // camelCase alias for editor_uri
   "editor-uri"?: string;                      // kebab-case alias for editor_uri
-  lang?: LanguageProfile;                     // Language preset for recommended models (en | zh | multi)
+  lang?: LanguagePreset;                     // Language preset for recommended models (en | zh | multi)
   zh_dict?: string;                           // Optional custom jieba dictionary path
   collections: Record<string, Collection>;    // Collection name -> config
   models?: ModelsConfig;
