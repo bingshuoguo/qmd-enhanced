@@ -1,5 +1,5 @@
 /**
- * hybrid-fusion.ts — Hybrid retrieval fusion strategies & Step 5 rerank chunk selection.
+ * fusion.ts — Hybrid retrieval score fusion.
  *
  * Encapsulates:
  *   1. Chinese expansion policy (`shouldSkipExpansionForQuery`): skips the default
@@ -13,25 +13,20 @@
  *      weights untouched (`2.0` original / `1.0` relaxed & expansion) while
  *      downweighting CJK original FTS (`0.6` vs Vec `2.0`) when multi-way
  *      expansions are active.
- *   4. Step 5 Reranker chunk selection (`selectBestChunkForRerank`):
- *      - Priority 1: reuse `searchVec()`'s matched `chunkPos` directly;
- *      - Priority 2 (BM25-only docs): score chunks using `extractQueryTerms()`
- *        (keeps 2-char Chinese words, removes stopwords, length-weighted);
- *      - Injects the chunk's Markdown heading-path header for reranker context
- *        (benefiting both local Qwen3-Reranker-0.6B and remote JevReranker).
+ *
+ * Step 5 rerank chunk selection lives in passages.ts.
  */
 
 import {
-  extractQueryTerms,
-  type TokenizeDictInput,
-} from "./core/zh-tokenizer.js";
-import { formatChunkHeader, parseMarkdownStructure } from "./core/markdown.js";
-import {
   containsCjk,
   hasIdentifierOrExactSignal,
-  normalizeFullwidthAlnum,
-  estimateCharsPerToken,
-} from "./core/text.js";
+} from "../core/text.js";
+import { type RankedResult } from "../core/results.js";
+import { type RRFScoreTrace, type RRFContributionTrace } from "../core/explain.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { shouldSkipExpansionForQuery } from "./expansion.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { selectBestChunkForRerank, type RerankChunkSelection } from "./passages.js";
 
 // =============================================================================
 // Constants
@@ -95,22 +90,6 @@ export interface ConvexFusionOutput {
 // Expansion Policy & Weights
 // =============================================================================
 
-/**
- * Return true when the query contains CJK characters and the active expansion
- * model is the built-in English query-expansion model, so English expansions do
- * not pollute Chinese retrieval or waste 300-800 ms of LLM latency.
- */
-export function shouldSkipExpansionForQuery(
-  query: string,
-  generateModelUri: string | undefined,
-  defaultGenerateModelUri: string,
-): boolean {
-  if (!containsCjk(query)) return false;
-  if (!generateModelUri) return true;
-  if (generateModelUri === defaultGenerateModelUri) return true;
-  // Built-in English expansion model family
-  return /qmd-query-expansion/i.test(generateModelUri);
-}
 
 /**
  * Resolve the BM25 weight `w_fts` for two-way CJK Convex score fusion.
@@ -331,175 +310,164 @@ export function fuseConvexTwoWay(
 // Step 5: Reranker Chunk Selection (Vec chunkPos Priority + CJK Term Fallback)
 // =============================================================================
 
-export interface RerankChunkSelection {
-  bestIdx: number;
-  bestChunk: { text: string; pos: number };
-  /** Chunk text optionally prefixed with its Markdown heading-path header for reranking. */
-  rerankText: string;
-  header?: string;
-}
+export function reciprocalRankFusion(
+  resultLists: RankedResult[][],
+  weights: number[] = [],
+  k: number = 60
+): RankedResult[] {
+  const scores = new Map<string, { result: RankedResult; rrfScore: number; topRank: number }>();
 
-const DEFAULT_VEC_PASSAGE_TOKENS = 900;
+  for (let listIdx = 0; listIdx < resultLists.length; listIdx++) {
+    const list = resultLists[listIdx];
+    if (!list) continue;
+    const weight = weights[listIdx] ?? 1.0;
+
+    for (let rank = 0; rank < list.length; rank++) {
+      const result = list[rank];
+      if (!result) continue;
+      const rrfContribution = weight / (k + rank + 1);
+      const existing = scores.get(result.file);
+
+      if (existing) {
+        existing.rrfScore += rrfContribution;
+        existing.topRank = Math.min(existing.topRank, rank);
+      } else {
+        scores.set(result.file, {
+          result,
+          rrfScore: rrfContribution,
+          topRank: rank,
+        });
+      }
+    }
+  }
+
+  // Top-rank bonus
+  for (const entry of scores.values()) {
+    if (entry.topRank === 0) {
+      entry.rrfScore += 0.05;
+    } else if (entry.topRank <= 2) {
+      entry.rrfScore += 0.02;
+    }
+  }
+
+  return Array.from(scores.values())
+    .sort((a, b) => b.rrfScore - a.rrfScore)
+    .map(e => ({ ...e.result, score: e.rrfScore }));
+}
 
 /**
- * Slice a clean passage directly starting at `bestVecChunkPos` (the exact stored
- * vector chunk start), avoiding re-chunk drift that could prepend an earlier
- * section's overlap tail before the matched content.
+ * Build per-document RRF contribution traces for explain/debug output.
  */
-function sliceDirectVectorPassage(
-  body: string,
-  startPos: number,
-  structure: ReturnType<typeof parseMarkdownStructure>,
-): { text: string; pos: number } {
-  const safeStart = Math.max(0, Math.min(startPos, body.length));
-  const probeWindow = body.slice(safeStart, Math.min(body.length, safeStart + 1800));
-  const estChars = Math.max(400, Math.round(DEFAULT_VEC_PASSAGE_TOKENS * estimateCharsPerToken(probeWindow)));
-  let endPos = Math.min(body.length, safeStart + estChars);
+export function buildRrfTrace(
+  resultLists: RankedResult[][],
+  weights: number[] = [],
+  listMeta: RankedListMeta[] = [],
+  k: number = 60
+): Map<string, RRFScoreTrace> {
+  const traces = new Map<string, RRFScoreTrace>();
 
-  // Stop at the next sibling/higher Markdown section heading (outside fences)
-  // so a short matched section never pulls in the following unrelated section.
-  let startSectionLevel = 2;
-  for (const h of structure.headings) {
-    if (h.pos <= safeStart) {
-      startSectionLevel = h.level;
-    } else {
-      break;
-    }
-  }
-  const headingCapLevel = Math.max(2, startSectionLevel);
-  let cappedAtHeading = false;
-  for (const h of structure.headings) {
-    if (h.pos <= safeStart) continue;
-    if (h.pos >= endPos) break;
-    if (h.level <= headingCapLevel && body.slice(safeStart, h.pos).trim().length > 0) {
-      endPos = h.pos;
-      cappedAtHeading = true;
-      break;
-    }
-  }
+  for (let listIdx = 0; listIdx < resultLists.length; listIdx++) {
+    const list = resultLists[listIdx];
+    if (!list) continue;
+    const weight = weights[listIdx] ?? 1.0;
+    const meta = listMeta[listIdx] ?? {
+      source: "fts",
+      queryType: "original",
+      query: "",
+    } as const;
 
-  if (!cappedAtHeading && endPos < body.length) {
-    // Prefer ending on a paragraph/newline or Chinese/English sentence boundary in the last 25%
-    const windowStart = safeStart + Math.floor((endPos - safeStart) * 0.75);
-    const tail = body.slice(windowStart, endPos);
-    const paraBreak = tail.lastIndexOf("\n\n");
-    if (paraBreak >= 0) {
-      endPos = windowStart + paraBreak;
-    } else {
-      const sentMatch = [...tail.matchAll(/(?:[。！？；]+(?:[”’」』）】》"'])?|[.!?](?=\s|$)|\n)/g)];
-      if (sentMatch.length > 0) {
-        const last = sentMatch[sentMatch.length - 1]!;
-        endPos = windowStart + last.index! + last[0].length;
+    for (let rank0 = 0; rank0 < list.length; rank0++) {
+      const result = list[rank0];
+      if (!result) continue;
+      const rank = rank0 + 1; // 1-indexed rank for explain output
+      const contribution = weight / (k + rank);
+      const existing = traces.get(result.file);
+
+      const detail: RRFContributionTrace = {
+        listIndex: listIdx,
+        source: meta.source,
+        queryType: meta.queryType,
+        query: meta.query,
+        rank,
+        weight,
+        backendScore: result.score,
+        rrfContribution: contribution,
+      };
+
+      if (existing) {
+        existing.baseScore += contribution;
+        existing.topRank = Math.min(existing.topRank, rank);
+        existing.contributions.push(detail);
+      } else {
+        traces.set(result.file, {
+          contributions: [detail],
+          baseScore: contribution,
+          topRank: rank,
+          topRankBonus: 0,
+          totalScore: 0,
+        });
       }
     }
   }
 
-  return {
-    text: body.slice(safeStart, endPos).trimEnd(),
-    pos: safeStart,
-  };
+  for (const trace of traces.values()) {
+    let bonus = 0;
+    if (trace.topRank === 1) bonus = 0.05;
+    else if (trace.topRank <= 3) bonus = 0.02;
+    trace.topRankBonus = bonus;
+    trace.totalScore = trace.baseScore + bonus;
+  }
+
+  return traces;
 }
 
-export function selectBestChunkForRerank(params: {
-  chunks: readonly { text: string; pos: number }[];
-  body: string;
-  filepath: string;
-  title: string;
+export type RankedListMeta = {
+  source: "fts" | "vec";
+  queryType: "original" | "lex" | "vec" | "hyde";
   query: string;
-  intentTerms: readonly string[];
-  intentWeight: number;
-  bestVecChunkPos?: number;
-  dictInput?: TokenizeDictInput;
-}): RerankChunkSelection {
-  const { chunks, body, filepath, title, query, intentTerms, intentWeight, bestVecChunkPos, dictInput } = params;
+  /** True when FTS relied on relaxed OR / partial-term matching instead of full-term match. */
+  relaxed?: boolean;
+  hasCjk?: boolean;
+};
 
-  // Priority 1: Vector hit — slice directly from the stored `chunkPos` span so
-  // the reranker sees the exact matched passage (never an earlier overlap tail
-  // and never bleeding past the next sibling/higher Markdown section heading).
-  if (bestVecChunkPos !== undefined && bestVecChunkPos >= 0 && bestVecChunkPos < body.length) {
-    const structure = parseMarkdownStructure(body, filepath);
-    const directChunk = sliceDirectVectorPassage(body, bestVecChunkPos, structure);
-    const headingPath = structure.getHeadingPath(directChunk.pos);
-    const header = formatChunkHeader(
-      title || structure.frontmatter.title,
-      headingPath,
-      structure.frontmatter.tags,
-      directChunk.text,
-    );
-    const rerankText = header ? `${header}\n${directChunk.text}` : directChunk.text;
-    // Map to nearest chunk index for callers that inspect `bestIdx`
-    let nearestIdx = 0;
-    let nearestDist = Infinity;
-    for (let i = 0; i < chunks.length; i++) {
-      const dist = Math.abs(chunks[i]!.pos - bestVecChunkPos);
-      if (dist < nearestDist) {
-        nearestDist = dist;
-        nearestIdx = i;
-      }
-    }
-    return {
-      bestIdx: nearestIdx,
-      bestChunk: directChunk,
-      rerankText,
-      ...(header ? { header } : {}),
-    };
-  }
+/**
+ * RRF list weights for hybridQuery.
+ *
+ * Original-query retrieval paths are the primary evidence and get 2x weight:
+ * - original FTS (when exact / all-term matched; downweighted to 1x when relaxed;
+ *   0.6x for CJK multi-way lists so dense vectors stay primary)
+ * - original vector search
+ *
+ * Expansion-derived lists (lex/vec/hyde) stay at 1x regardless of list order,
+ * so a lex expansion inserted before original vector search cannot steal the
+ * original vector boost.
+ */
+export function getHybridRrfWeights(rankedListMeta: RankedListMeta[]): number[] {
+  return computeHybridRrfWeights(rankedListMeta);
+}
 
-  if (chunks.length === 0) {
-    return {
-      bestIdx: 0,
-      bestChunk: { text: body, pos: 0 },
-      rerankText: body,
-    };
-  }
+const RERANK_FUSION_K = 60;
 
-  // Priority 2 (BM25-only candidates): CJK-aware length-weighted keyword match
-  const queryTerms = extractQueryTerms(query, dictInput);
-  let bestIdx = 0;
-  let bestScore = -1;
-  let bestMatchOffset = -1;
-  for (let i = 0; i < chunks.length; i++) {
-    const chunkLower = normalizeFullwidthAlnum(chunks[i]!.text).toLowerCase();
-    let score = 0;
-    let topTermWeight = -1;
-    let topTermOffset = -1;
-    for (const term of queryTerms) {
-      const idx = chunkLower.indexOf(term.text);
-      if (idx !== -1) {
-        const w = term.isCjk ? term.weight : 1.0;
-        score += w;
-        if (w > topTermWeight) {
-          topTermWeight = w;
-          topTermOffset = idx;
-        }
-      }
-    }
-    for (const term of intentTerms) {
-      if (chunkLower.includes(term)) score += intentWeight;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = i;
-      bestMatchOffset = topTermOffset;
-    }
-  }
-
-  const bestChunk = chunks[bestIdx]!;
-  const anchorPos = bestMatchOffset >= 0 ? bestChunk.pos + bestMatchOffset : bestChunk.pos;
-  const structure = parseMarkdownStructure(body, filepath);
-  const headingPath = structure.getHeadingPath(anchorPos);
-  const header = formatChunkHeader(
-    title || structure.frontmatter.title,
-    headingPath,
-    structure.frontmatter.tags,
-    bestChunk.text,
-  );
-  const rerankText = header ? `${header}\n${bestChunk.text}` : bestChunk.text;
-
-  return {
-    bestIdx,
-    bestChunk,
-    rerankText,
-    ...(header ? { header } : {}),
-  };
+/**
+ * Fuse the RRF retrieval order with the reranker order by rank:
+ * 1/(k + rrfRank) + 1/(k + rerankRank), normalized by the best case 2/(k + 1).
+ * Rank-based, so it is monotonic in both orders and independent of how the
+ * reranker's scores are calibrated.
+ */
+export function fuseRerankRanks(
+  reranked: { file: string; score: number }[],
+  rrfRankMap: Map<string, number>,
+  candidateLimit: number,
+): Map<string, { rrfRank: number; rerankRank: number; positionScore: number; score: number }> {
+  const rrfRankOf = (file: string) => rrfRankMap.get(file) || candidateLimit;
+  const byRerank = [...reranked].sort((a, b) => b.score - a.score || rrfRankOf(a.file) - rrfRankOf(b.file));
+  const fusion = new Map<string, { rrfRank: number; rerankRank: number; positionScore: number; score: number }>();
+  byRerank.forEach((r, i) => {
+    const rrfRank = rrfRankOf(r.file);
+    const rerankRank = i + 1;
+    const positionScore = 1 / (RERANK_FUSION_K + rrfRank);
+    const score = (positionScore + 1 / (RERANK_FUSION_K + rerankRank)) / (2 / (RERANK_FUSION_K + 1));
+    fusion.set(r.file, { rrfRank, rerankRank, positionScore, score });
+  });
+  return fusion;
 }

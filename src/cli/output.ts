@@ -1,10 +1,6 @@
 // Search result rendering (cli/json/csv/md/xml/files) and editor links.
 
 import { existsSync } from "fs";
-import {
-  extractSnippet,
-  addLineNumbers,
-} from "../store.js";
 import type { DocumentMetadata } from "../core/metadata.js";
 import type { MetadataFilter } from "../core/metadata-filter.js";
 import { escapeCSV, type OutputFormat } from "./formatter.js";
@@ -26,6 +22,10 @@ import {
 import {
   type ChunkStrategy,
 } from "../indexing/chunker-legacy.js";
+import {
+  extractSnippet,
+  addLineNumbers,
+} from "../retrieval/snippet.js";
 
 export type OutputOptions = {
   format: OutputFormat;

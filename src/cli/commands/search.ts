@@ -2,10 +2,6 @@
 
 import type { Database } from "../../storage/db.js";
 import {
-  searchFTS,
-  hybridQuery,
-  vectorSearchQuery,
-  structuredSearch,
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
 } from "../../store.js";
@@ -30,6 +26,14 @@ import {
 import {
   getIndexHealth,
 } from "../../storage/health.js";
+import {
+  searchFTS,
+} from "../../retrieval/fts-search.js";
+import {
+  hybridQuery,
+  vectorSearchQuery,
+  structuredSearch,
+} from "../../retrieval/hybrid.js";
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {

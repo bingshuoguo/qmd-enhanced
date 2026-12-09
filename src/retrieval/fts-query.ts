@@ -24,14 +24,14 @@
 import {
   tokenizeHanQuery,
   type TokenizeDictInput,
-} from "./core/zh-tokenizer.js";
+} from "../core/zh-tokenizer.js";
 import {
   containsCjk,
   containsHan,
   isZhStopWord,
   normalizeFullwidthAlnum,
   splitHanSegments,
-} from "./core/text.js";
+} from "../core/text.js";
 
 // =============================================================================
 // Constants
@@ -184,7 +184,7 @@ export function normalizeBm25Score(bm25Score: number): number {
   return Math.abs(bm25Score) / (1 + Math.abs(bm25Score));
 }
 
-function compareFilepaths(a: { filepath: string }, b: { filepath: string }): number {
+export function compareFilepaths(a: { filepath: string }, b: { filepath: string }): number {
   return a.filepath < b.filepath ? -1 : a.filepath > b.filepath ? 1 : 0;
 }
 

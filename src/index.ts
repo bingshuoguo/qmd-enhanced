@@ -20,16 +20,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import {
   createStore as createStoreInternal,
-  hybridQuery,
-  structuredSearch,
-  extractSnippet,
-  addLineNumbers,
-  DEFAULT_MULTI_GET_MAX_BYTES,
   type Store as InternalStore,
-  type HybridQueryResult,
-  type HybridQueryOptions,
-  type StructuredSearchOptions,
-  type SearchHooks,
 } from "./store.js";
 import {
   LlamaCpp,
@@ -151,6 +142,21 @@ import {
   type EmbedProgress,
   type EmbedResult,
 } from "./indexing/embed.js";
+import {
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "./retrieval/lookup.js";
+import {
+  extractSnippet,
+  addLineNumbers,
+} from "./retrieval/snippet.js";
+import {
+  hybridQuery,
+  structuredSearch,
+  type HybridQueryResult,
+  type HybridQueryOptions,
+  type StructuredSearchOptions,
+  type SearchHooks,
+} from "./retrieval/hybrid.js";
 
 // Re-export types for SDK consumers
 export type {

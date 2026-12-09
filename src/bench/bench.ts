@@ -46,7 +46,6 @@ import {
 } from "../runtime/llm.js";
 import {
   createStore as createInternalStore,
-  retrieveForBenchmark,
   type Store,
 } from "../store.js";
 import {
@@ -81,6 +80,9 @@ import type {
 import {
   getEmbeddingFingerprint,
 } from "../core/embedding-contract.js";
+import {
+  retrieveForBenchmark,
+} from "../retrieval/hybrid.js";
 
 type Backend = {
   name: string;

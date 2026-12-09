@@ -2,14 +2,6 @@
 
 import { relative as relativePath } from "path";
 import { realpathSync, existsSync } from "fs";
-import {
-  findDocument,
-  resolveCommaListName,
-  matchFilesByGlob,
-  isDocid,
-  addLineNumbers,
-  DEFAULT_MULTI_GET_MAX_BYTES,
-} from "../../store.js";
 import { escapeXml, type OutputFormat } from "../formatter.js";
 import {
   getCollection as getCollectionFromYaml,
@@ -35,6 +27,16 @@ import {
   countDocumentsInCollection,
   listDocumentsWithMeta,
 } from "../../storage/queries.js";
+import {
+  findDocument,
+  resolveCommaListName,
+  matchFilesByGlob,
+  isDocid,
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "../../retrieval/lookup.js";
+import {
+  addLineNumbers,
+} from "../../retrieval/snippet.js";
 
 // Compute unique display path for a document
 // Always include at least parent folder + filename, add more parent dirs until unique

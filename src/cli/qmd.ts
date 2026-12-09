@@ -15,10 +15,6 @@ import { dirname, join as pathJoin } from "path";
 import { parseArgs } from "util";
 import type { HttpServerHandle } from "../mcp/server.js";
 import { realpathSync, statSync, existsSync, openSync, closeSync, mkdirSync } from "fs";
-import {
-  findSimilarFiles,
-  DEFAULT_MULTI_GET_MAX_BYTES,
-} from "../store.js";
 import { isJevModel } from "../runtime/jev.js";
 import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../runtime/llm.js";
 import {
@@ -130,6 +126,10 @@ import {
 import {
   clearAllEmbeddings,
 } from "../indexing/embed.js";
+import {
+  findSimilarFiles,
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "../retrieval/lookup.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";
