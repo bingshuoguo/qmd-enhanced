@@ -5,18 +5,7 @@ import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.j
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
 import {
-  listCollections,
-  getHashesNeedingEmbedding,
-  getEmbeddingVectorSamples,
-  extractTitle,
   chunkDocumentByTokens,
-  countOrphanedVectors,
-  countActiveDocuments,
-  countContentVectors,
-  getLatestDocumentModifiedAt,
-  getSqliteVersion,
-  getVecVersion,
-  getEmbeddingFingerprintGroups,
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
   DEFAULT_QUERY_MODEL,
@@ -64,6 +53,27 @@ import {
   CHUNKER_VERSION,
   CHUNK_HEADER_VERSION,
 } from "../../core/embedding-contract.js";
+import {
+  listCollections,
+} from "../../storage/collections.js";
+import {
+  extractTitle,
+} from "../../storage/documents.js";
+import {
+  countOrphanedVectors,
+} from "../../storage/maintenance.js";
+import {
+  countActiveDocuments,
+  countContentVectors,
+  getLatestDocumentModifiedAt,
+  getSqliteVersion,
+  getVecVersion,
+  getEmbeddingFingerprintGroups,
+} from "../../storage/queries.js";
+import {
+  getHashesNeedingEmbedding,
+  getEmbeddingVectorSamples,
+} from "../../storage/health.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

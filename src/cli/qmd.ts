@@ -18,18 +18,6 @@ import { realpathSync, statSync, existsSync, openSync, closeSync, mkdirSync } fr
 import {
   findSimilarFiles,
   clearAllEmbeddings,
-  insertEmbedding,
-  getStatus,
-  getCacheKey,
-  getCachedResult,
-  setCachedResult,
-  toVirtualPath,
-  findActiveDocument,
-  previewCleanup,
-  runCleanup,
-  type VectorTableLayout,
-  getCollectionsWithoutContext,
-  getTopLevelPathsWithoutContext,
   DEFAULT_MULTI_GET_MAX_BYTES,
   type ReindexResult,
 } from "../store.js";
@@ -112,6 +100,32 @@ import {
 import {
   enableProductionMode,
 } from "../storage/schema.js";
+import {
+  insertEmbedding,
+} from "../storage/vectors.js";
+import {
+  toVirtualPath,
+} from "../storage/collections.js";
+import {
+  findActiveDocument,
+} from "../storage/documents.js";
+import {
+  getCacheKey,
+  getCachedResult,
+  setCachedResult,
+} from "../storage/cache.js";
+import {
+  previewCleanup,
+  runCleanup,
+  type VectorTableLayout,
+} from "../storage/maintenance.js";
+import {
+  getCollectionsWithoutContext,
+  getTopLevelPathsWithoutContext,
+} from "../storage/contexts.js";
+import {
+  getStatus,
+} from "../storage/health.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";

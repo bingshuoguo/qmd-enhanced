@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import {
+  ProcessorFailure,
+  exactObject,
+  type CommandProcessorSpec,
+  copyCommandProcessorSpec,
+} from "../core/processor-spec.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { ProcessorFailure, copyCommandProcessorSpec, type CommandProcessorSpec } from "../core/processor-spec.js";
 
-export interface CommandProcessorSpec {
-  command: string[];
-  version: string;
-  timeoutMs?: number;
-}
 
 export interface ProcessorInput {
   version: 1;
@@ -28,27 +31,6 @@ export const PROCESSOR_INPUT_LIMIT = 10 * 1024 * 1024;
 const OUTPUT_LIMIT = 24 * 1024 * 1024;
 const MARKDOWN_LIMIT = 16 * 1024 * 1024;
 
-export class ProcessorFailure extends Error {
-  constructor(public readonly code: string) { super(code); }
-}
-
-function exactObject(value: unknown, keys: string[]): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-    && Object.keys(value).every(key => keys.includes(key));
-}
-
-export function copyCommandProcessorSpec(value: unknown): Readonly<CommandProcessorSpec> {
-  if (!exactObject(value, ["command", "version", "timeoutMs"])
-    || !Array.isArray(value.command) || value.command.length < 1 || value.command.length > 128
-    || value.command.some(arg => typeof arg !== "string" || arg.includes("\0") || arg.length > 8192)
-    || !value.command[0] || typeof value.version !== "string" || !value.version.trim() || value.version.length > 1024
-    || (value.timeoutMs !== undefined && (!Number.isInteger(value.timeoutMs) || Number(value.timeoutMs) < 1 || Number(value.timeoutMs) > 60000))) {
-    throw new ProcessorFailure("PROCESSOR_CONFIG_INVALID");
-  }
-  const command = [...value.command] as string[];
-  Object.freeze(command);
-  return Object.freeze({ command, version: value.version, timeoutMs: Number(value.timeoutMs ?? 10000) });
-}
 
 export function processorFingerprint(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value.length > 4096) throw new ProcessorFailure("PROCESSOR_FINGERPRINT_INVALID");

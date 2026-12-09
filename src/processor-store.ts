@@ -5,15 +5,33 @@ import type { Database } from "./storage/db.js";
 import { syncDocumentMetadata } from "./storage/metadata-store.js";
 import { METADATA_EXTRACTION_VERSION } from "./core/metadata.js";
 import {
-  insertContent, insertDocument, updateDocument, updateDocumentTitle, deactivateDocument,
-  extractTitle, scanWriteBatch, cleanupOrphanedContent,
-  type ReindexResult, type ReindexProgress,
+  scanWriteBatch,
+  type ReindexResult,
+  type ReindexProgress,
 } from "./store.js";
 import {
-  executeProcessor, processorFingerprint, snapshotProcessor, ProcessorFailure, PROCESSOR_INPUT_LIMIT,
-  type DocumentProcessor, type ProcessorDocument,
+  executeProcessor,
+  processorFingerprint,
+  snapshotProcessor,
+  PROCESSOR_INPUT_LIMIT,
+  type DocumentProcessor,
+  type ProcessorDocument,
 } from "./runtime/processors.js";
 import { hasProcessorMode } from "./storage/processor-state.js";
+import {
+  insertContent,
+  insertDocument,
+  updateDocument,
+  updateDocumentTitle,
+  deactivateDocument,
+  extractTitle,
+} from "./storage/documents.js";
+import {
+  cleanupOrphanedContent,
+} from "./storage/maintenance.js";
+import {
+  ProcessorFailure,
+} from "./core/processor-spec.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { initializeProcessorSchema, hasProcessorMode, removeProcessorState, renameProcessorState } from "./storage/processor-state.js";
 

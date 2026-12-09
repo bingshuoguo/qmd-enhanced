@@ -34,8 +34,8 @@ import { isBusyError, openDatabase } from "./storage/db.js";
 import YAML from "yaml";
 import type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
 import type { JevRerankOptions } from "./runtime/jev.js";
-import type { CommandProcessorSpec } from "./runtime/processors.js";
 import type { LanguagePreset } from "./core/model-presets.js";
+import { type CommandProcessorSpec } from "./core/processor-spec.js";
 
 // ============================================================================
 // Types

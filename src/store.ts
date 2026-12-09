@@ -22,48 +22,25 @@ import {
   type EmbedLockHandle,
 } from "./cli/embed-lock.js";
 import {
-  PartitionWriter,
   VEC_COLLECTION_IDS_TABLE,
   VEC_ROWS_TABLE,
   VEC_TABLE,
-  activeCollectionsOfHash,
-  allocateCollectionId,
-  deleteCollectionId,
-  deletePartitionRows,
-  deletePartitionRowsOfHash,
   hasVectorIndex,
-  missingPartitionRows,
   partitionRowKey,
-  renameCollectionId,
-  resolveCollectionId,
   resolveCollectionIds,
   rowidList,
-  storedEmbeddingLookup,
-  upsertPartitionVector,
   vecInteger,
-  vecLayout,
-  vecTableReadable,
-  type MissingPartitionRow,
-  type VecLayout,
 } from "./storage/vec-layout.js";
-import {
-  FTS_SYNC_TRIGGERS_VERSION,
-  getUserVersion,
-} from "./storage/migrations.js";
 import {
   extractQueryTerms,
   type TokenizeDictInput,
 } from "./core/zh-tokenizer.js";
 import {
-  documentsFtsExists,
   getPublishedDbZhDictSnapshot,
   inspectDocumentsFtsSchema,
   rebuildDocumentFTS,
-  rebuildFTSForTokenizerSignature,
-  refreshFtsRowsFromDocuments,
   supportsContentlessDelete,
   _setFtsRebuildBeforePublishHookForTesting,
-  type FtsRefreshId,
   type FtsSchemaInfo,
 } from "./storage/fts-index.js";
 import {
@@ -97,30 +74,21 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 // Note: node:path resolve is not imported — we export our own cross-platform resolve()
 import fastGlob from "fast-glob";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath, handelize } from "./core/paths.js";
+import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, isVirtualPath, normalizePathSeparators, getRealPath } from "./core/paths.js";
 import {
   LlamaCpp,
   getDefaultLlamaCpp,
   withLLMSessionForLlm,
   type ILLMSession,
 } from "./runtime/llm.js";
-import type {
-  NamedCollection,
-  Collection,
-  CollectionConfig,
-  ContextMap,
-} from "./collections.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
-import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
+import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { requireProcessor, reindexProcessedFiles } from "./processor-store.js";
 import { compileMetadataFilter, type MetadataFilter } from "./core/metadata-filter.js";
 import {
   syncDocumentMetadata,
-  countDocumentsPendingMetadata,
   getMetadataByFilepath,
-  listMetadataCollectionSummaries,
   parseMetadataJson,
-  type MetadataKeyOverview,
 } from "./storage/metadata-store.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MODEL_URI } from "./core/model-presets.js";
 import {
@@ -142,7 +110,6 @@ import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain 
 import {
   type RerankDocument,
 } from "./runtime/llm-types.js";
-import { initializeProcessorSchema, removeProcessorState, renameProcessorState } from "./storage/processor-state.js";
 import {
   CHUNK_SIZE_CHARS,
   CHUNK_OVERLAP_CHARS,
@@ -156,7 +123,80 @@ import {
   CHUNKER_VERSION,
   CHUNK_HEADER_VERSION,
 } from "./core/embedding-contract.js";
-import { type CreateStoreOptions, getDefaultDbPath, isSqliteVecAvailable, withLazyContentVectorMigration, initializeDatabase, ensureVecTableInternal, dropVectorIndex } from "./storage/schema.js";
+import { type CreateStoreOptions, getDefaultDbPath, withLazyContentVectorMigration, initializeDatabase, ensureVecTableInternal } from "./storage/schema.js";
+import {
+  type IndexHealthInfo,
+  type IndexStatus,
+  type IndexStatusSummary,
+  getHashesNeedingEmbedding,
+  getIndexHealth,
+  getStatus,
+  getStatusSummary,
+} from "./storage/health.js";
+import {
+  getCacheKey,
+  getCachedResult,
+  setCachedResult,
+  clearCache,
+} from "./storage/cache.js";
+import {
+  findOrMigrateLegacyDocument,
+  deactivateDocument,
+  hashContentSync,
+  extractTitle,
+  updateDocumentTitle,
+  insertContent,
+  updateDocument,
+  insertDocument,
+  getActiveDocumentPaths,
+  findActiveDocument,
+} from "./storage/documents.js";
+import {
+  getStoreCollection,
+  getCollectionByName,
+  resolveVirtualPath,
+  toVirtualPath,
+  getStoreCollections,
+} from "./storage/collections.js";
+import {
+  cleanupOrphanedContent,
+  deleteLLMCache,
+  deleteInactiveDocuments,
+  cleanupOrphanedVectors,
+  vacuumDatabase,
+} from "./storage/maintenance.js";
+import {
+  clearEmbeddingsWithIndexLockHeld,
+  copyVectorsToNewCollections,
+  insertEmbedding,
+  removeIncompleteEmbeddings,
+  getHashesForEmbedding,
+  cappedBodySql,
+  BODY_CAP_CHARS,
+} from "./storage/vectors.js";
+import {
+  getContextForFile,
+  getContextForPath,
+  getCollectionsWithoutContext,
+  getTopLevelPathsWithoutContext,
+} from "./storage/contexts.js";
+import { escapeLikePattern } from "./storage/queries.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { STATUS_METADATA_KEY_LIMIT, getEmbeddingVectorSamples, getHashesNeedingEmbedding, getIndexHealth, getStatus, getStatusSummary, type CollectionInfo, type IndexStatus, type IndexStatusSummary, type EmbeddingVectorSample, type IndexHealthInfo } from "./storage/health.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { countActiveDocuments, countContentVectors, getLatestDocumentModifiedAt, getDocumentHash, getDocumentContent, countDocumentsInCollection, listDocumentsWithMeta, getSqliteVersion, getVecVersion, getEmbeddingFingerprintGroups, escapeLikePattern } from "./storage/queries.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { getContextForPath, getContextForFile, insertContext, deleteContext, deleteGlobalContexts, listPathContexts, getCollectionsWithoutContext, getTopLevelPathsWithoutContext } from "./storage/contexts.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { deleteLLMCache, deleteInactiveDocuments, cleanupOrphanedContent, countOrphanedContent, countOrphanedVectors, cleanupOrphanedVectors, vectorTableLayout, repackVectors, vacuumDatabase, optimizeDocumentsFts, previewCleanup, runCleanup, type VectorTableLayout, type CleanupStats, type CleanupHooks } from "./storage/maintenance.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { getCacheKey, getCachedResult, setCachedResult, clearCache, type CacheKeyBody } from "./storage/cache.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { hashContentSync, hashContent, extractTitle, insertContent, insertDocument, findActiveDocument, findOrMigrateLegacyDocument, updateDocumentTitle, updateDocument, deactivateDocument, getActiveDocumentPaths } from "./storage/documents.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { resolveVirtualPath, toVirtualPath, getStoreCollections, getStoreCollection, getStoreGlobalContext, getStoreContexts, upsertStoreCollection, deleteStoreCollection, renameStoreCollection, updateStoreContext, removeStoreContext, setStoreGlobalContext, invalidateConfigHash, syncConfigToDb, getCollectionByName, listCollections, hasCollectionIndexState, assertRenameTargetAvailable, removeCollection, renameCollection, reconcilePublishedRename, getAllCollections } from "./storage/collections.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { getHashesForEmbedding, VECTOR_COPY_BATCH_ROWS, copyVectorsToNewCollections, insertEmbedding } from "./storage/vectors.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { enableProductionMode, _resetProductionModeForTesting, getDefaultDbPath, verifySqliteVecLoaded, normalizeCjkForFTS, rebuildFTSForCjkNormalization, isSqliteVecAvailable, type CreateStoreOptions } from "./storage/schema.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
@@ -225,21 +265,7 @@ export function splitGlobMask(mask: string): string[] {
 
 export const DEFAULT_MULTI_GET_MAX_BYTES = 64 * 1024; // 64KB
 
-/**
- * Characters of a document body that search results, the vector body lookup
- * and getHashesForEmbedding return (SQLite's substr counts characters), so one
- * very large document cannot put its whole text on the heap per result.
- */
-const BODY_CAP_CHARS = 262_144;
 
-/**
- * SQL for the first BODY_CAP_CHARS characters of a body column. substr()
- * stops at an embedded NUL, so a body whose UTF-8 encoding fits the cap is
- * returned whole and only a longer one goes through substr().
- */
-function cappedBodySql(column: string): string {
-  return `CASE WHEN length(CAST(${column} AS BLOB)) <= ${BODY_CAP_CHARS} THEN ${column} ELSE substr(${column}, 1, ${BODY_CAP_CHARS}) END`;
-}
 export const DEFAULT_EMBED_MAX_DOCS_PER_BATCH = 64;
 export const DEFAULT_EMBED_MAX_BATCH_BYTES = 64 * 1024 * 1024; // 64MB
 export const DEFAULT_EMBED_MAX_DURATION_MS = 30 * 60 * 1000; // 30 minutes; see EmbedOptions.maxDurationMs
@@ -561,53 +587,6 @@ export const RERANK_CANDIDATE_LIMIT = 40;
 // Virtual Path Utilities (qmd://)
 // =============================================================================
 
-/**
- * Resolve a virtual path to absolute filesystem path.
- */
-export function resolveVirtualPath(db: Database, virtualPath: string): string | null {
-  const parsed = parseVirtualPath(virtualPath);
-  if (!parsed) return null;
-
-  const coll = getCollectionByName(db, parsed.collectionName);
-  if (!coll) return null;
-
-  const resolved = resolve(coll.pwd, parsed.path);
-  if (!isPathInsideDir(coll.pwd, resolved)) return null;
-  return resolved;
-}
-
-/**
- * Convert an absolute filesystem path to a virtual path.
- * Returns null if the file is not in any indexed collection.
- */
-export function toVirtualPath(db: Database, absolutePath: string): string | null {
-  // Get all collections from DB
-  const collections = getStoreCollections(db);
-
-  // Find which collection this absolute path belongs to
-  for (const coll of collections) {
-    if (absolutePath.startsWith(coll.path + '/') || absolutePath === coll.path) {
-      // Extract relative path
-      const relativePath = absolutePath.startsWith(coll.path + '/')
-        ? absolutePath.slice(coll.path.length + 1)
-        : '';
-
-      // Verify this document exists in the database
-      const doc = db.prepare(`
-        SELECT d.path
-        FROM documents d
-        WHERE d.collection = ? AND d.path = ? AND d.active = 1
-        LIMIT 1
-      `).get(coll.name, relativePath) as { path: string } | null;
-
-      if (doc) {
-        return buildVirtualPath(coll.name, relativePath);
-      }
-    }
-  }
-
-  return null;
-}
 
 // =============================================================================
 // Database initialization
@@ -627,230 +606,6 @@ export {
 // =============================================================================
 // Store Collections — DB accessor functions
 // =============================================================================
-
-type StoreCollectionRow = {
-  name: string;
-  path: string;
-  pattern: string;
-  ignore_patterns: string | null;
-  include_by_default: number;
-  update_command: string | null;
-  context: string | null;
-};
-
-function rowToNamedCollection(row: StoreCollectionRow, db: Database): NamedCollection {
-  const spec = db.prepare("SELECT spec FROM processor_specs WHERE collection = ?").get(row.name) as { spec: string } | undefined;
-  return {
-    name: row.name,
-    ...(spec ? { processor: copyCommandProcessorSpec(JSON.parse(spec.spec)) } : {}),
-    path: row.path,
-    pattern: row.pattern,
-    ...(row.ignore_patterns ? { ignore: JSON.parse(row.ignore_patterns) as string[] } : {}),
-    ...(row.include_by_default === 0 ? { includeByDefault: false } : {}),
-    ...(row.update_command ? { update: row.update_command } : {}),
-    ...(row.context ? { context: JSON.parse(row.context) as ContextMap } : {}),
-  };
-}
-
-export function getStoreCollections(db: Database): NamedCollection[] {
-  const rows = db.prepare(`SELECT * FROM store_collections`).all() as StoreCollectionRow[];
-  return rows.map(row => rowToNamedCollection(row, db));
-}
-
-export function getStoreCollection(db: Database, name: string): NamedCollection | null {
-  const row = db.prepare(`SELECT * FROM store_collections WHERE name = ?`).get(name) as StoreCollectionRow | null | undefined;
-  if (row == null) return null;
-  return rowToNamedCollection(row, db);
-}
-
-export function getStoreGlobalContext(db: Database): string | undefined {
-  const row = db.prepare(`SELECT value FROM store_config WHERE key = 'global_context'`).get() as { value: string } | null | undefined;
-  if (row == null) return undefined;
-  return row.value || undefined;
-}
-
-export function getStoreContexts(db: Database): Array<{ collection: string; path: string; context: string }> {
-  const results: Array<{ collection: string; path: string; context: string }> = [];
-
-  // Global context
-  const globalCtx = getStoreGlobalContext(db);
-  if (globalCtx) {
-    results.push({ collection: "*", path: "/", context: globalCtx });
-  }
-
-  // Collection contexts
-  const rows = db.prepare(`SELECT name, context FROM store_collections WHERE context IS NOT NULL`).all() as { name: string; context: string }[];
-  for (const row of rows) {
-    const ctxMap = JSON.parse(row.context) as ContextMap;
-    for (const [path, context] of Object.entries(ctxMap)) {
-      results.push({ collection: row.name, path, context });
-    }
-  }
-
-  return results;
-}
-
-export function upsertStoreCollection(db: Database, name: string, collection: Omit<Collection, 'pattern'> & { pattern?: string }): void {
-  const spec = collection.processor === undefined ? undefined : copyCommandProcessorSpec(collection.processor);
-  if (spec) {
-    db.prepare(`INSERT INTO processor_specs(collection, spec) VALUES (?, ?)
-      ON CONFLICT(collection) DO UPDATE SET spec = excluded.spec`).run(name, JSON.stringify(spec));
-  } else db.prepare("DELETE FROM processor_specs WHERE collection = ?").run(name);
-  db.prepare(`
-    INSERT INTO store_collections (name, path, pattern, ignore_patterns, include_by_default, update_command, context)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(name) DO UPDATE SET
-      path = excluded.path,
-      pattern = excluded.pattern,
-      ignore_patterns = excluded.ignore_patterns,
-      include_by_default = excluded.include_by_default,
-      update_command = excluded.update_command,
-      context = excluded.context
-  `).run(
-    name,
-    collection.path,
-    collection.pattern || '**/*.md',
-    collection.ignore ? JSON.stringify(collection.ignore) : null,
-    collection.includeByDefault === false ? 0 : 1,
-    collection.update || null,
-    collection.context ? JSON.stringify(collection.context) : null,
-  );
-}
-
-export function deleteStoreCollection(db: Database, name: string): boolean {
-  const result = db.prepare(`DELETE FROM store_collections WHERE name = ?`).run(name);
-  return result.changes > 0;
-}
-
-export function renameStoreCollection(db: Database, oldName: string, newName: string): boolean {
-  // Check target doesn't exist
-  const existing = db.prepare(`SELECT name FROM store_collections WHERE name = ?`).get(newName) as { name: string } | null | undefined;
-  if (existing != null) {
-    throw new Error(`Collection '${newName}' already exists`);
-  }
-
-  const result = db.prepare(`UPDATE store_collections SET name = ? WHERE name = ?`).run(newName, oldName);
-  return result.changes > 0;
-}
-
-export function updateStoreContext(db: Database, collectionName: string, path: string, text: string): boolean {
-  const row = db.prepare(`SELECT context FROM store_collections WHERE name = ?`).get(collectionName) as { context: string | null } | null | undefined;
-  if (row == null) return false;
-
-  const ctxMap: ContextMap = row.context ? JSON.parse(row.context) : {};
-  ctxMap[path] = text;
-  db.prepare(`UPDATE store_collections SET context = ? WHERE name = ?`).run(JSON.stringify(ctxMap), collectionName);
-  return true;
-}
-
-export function removeStoreContext(db: Database, collectionName: string, path: string): boolean {
-  const row = db.prepare(`SELECT context FROM store_collections WHERE name = ?`).get(collectionName) as { context: string | null } | null | undefined;
-  if (row == null) return false;
-  if (!row.context) return false;
-
-  const ctxMap: ContextMap = JSON.parse(row.context);
-  if (!(path in ctxMap)) return false;
-
-  delete ctxMap[path];
-  const newCtx = Object.keys(ctxMap).length > 0 ? JSON.stringify(ctxMap) : null;
-  db.prepare(`UPDATE store_collections SET context = ? WHERE name = ?`).run(newCtx, collectionName);
-  return true;
-}
-
-export function setStoreGlobalContext(db: Database, value: string | undefined): void {
-  if (value === undefined) {
-    db.prepare(`DELETE FROM store_config WHERE key = 'global_context'`).run();
-  } else {
-    db.prepare(`INSERT INTO store_config (key, value) VALUES ('global_context', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(value);
-  }
-}
-
-/**
- * Clear the stored config hash so the next sync re-derives `store_collections`
- * from the configuration instead of trusting a hash that was stamped before a
- * direct database write. Every mirror of a configuration mutation uses it: the
- * rows and the hash must not certify different documents.
- */
-export function invalidateConfigHash(db: Database): void {
-  db.prepare(`DELETE FROM store_config WHERE key = 'config_hash'`).run();
-}
-
-/**
- * Sync external config (YAML/inline) into SQLite store_collections.
- * External config always wins. Skips sync if config hash hasn't changed.
- *
- * The whole mirror is one immediate transaction, so a reader never observes a
- * half-applied config and the hash commits with the rows it certifies. Callers
- * that read the config from a file must read it under the file's lock and call
- * this while still holding it — see `CollectionConfigScope.withLockedConfig` —
- * otherwise a mutation another process published between the read and this
- * call is deleted from `store_collections` and the stale hash is stamped over
- * it. Cross-resource atomicity is not claimed: a crash between the file
- * publish and this commit leaves the database behind the file, and the
- * `config_hash` mismatch makes the next sync repair it.
- */
-export function syncConfigToDb(db: Database, config: CollectionConfig): void {
-  // Config sync is also used on externally seeded databases before Store opens.
-  initializeProcessorSchema(db);
-  const configJson = JSON.stringify(config);
-  const hash = createHash('sha256').update(configJson).digest('hex');
-
-  const apply = (): void => {
-    // Check config hash AND persisted zh_dict — never skip sync if a stale or
-    // untrusted `store_config.zh_dict` disagrees with the sanitized config.
-    const zhDict = config.zh_dict?.trim() || undefined;
-    const existingZhDict = (db.prepare(`SELECT value FROM store_config WHERE key = 'zh_dict'`).get() as { value?: string } | null | undefined)?.value?.trim() || undefined;
-    const existingHash = db.prepare(`SELECT value FROM store_config WHERE key = 'config_hash'`).get() as { value: string } | null | undefined;
-    if (existingHash != null && existingHash.value === hash && existingZhDict === zhDict) {
-      return; // Config unchanged, skip sync
-    }
-
-    // Sync collections
-    const configNames = new Set(Object.keys(config.collections));
-
-    for (const [name, coll] of Object.entries(config.collections)) {
-      upsertStoreCollection(db, name, coll);
-    }
-
-    // Delete collections not in config
-    const dbCollections = db.prepare(`SELECT name FROM store_collections`).all() as { name: string }[];
-    for (const row of dbCollections) {
-      if (!configNames.has(row.name)) {
-        db.prepare(`DELETE FROM store_collections WHERE name = ?`).run(row.name);
-      }
-    }
-
-    // Sync global context
-    if (config.global_context !== undefined) {
-      setStoreGlobalContext(db, config.global_context);
-    } else {
-      setStoreGlobalContext(db, undefined);
-    }
-
-    // Sync custom Chinese dictionary path (if configured)
-    if (zhDict) {
-      db.prepare(`INSERT INTO store_config (key, value) VALUES ('zh_dict', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(zhDict);
-    } else {
-      db.prepare(`DELETE FROM store_config WHERE key = 'zh_dict'`).run();
-    }
-
-    // Save config hash last: a crash before it leaves the rows uncertified.
-    db.prepare(`INSERT INTO store_config (key, value) VALUES ('config_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(hash);
-  };
-
-  // Already inside a caller's transaction: join it instead of opening one.
-  if (db.inTransaction) apply();
-  else {
-    db.transaction(apply).immediate();
-    if (documentsFtsExists(db)) {
-      rebuildFTSForTokenizerSignature(db, {
-        hasInstalledTriggers: getUserVersion(db) >= FTS_SYNC_TRIGGERS_VERSION,
-        zhDictPath: config.zh_dict ?? "",
-      });
-    }
-  }
-}
-
 
 
 // =============================================================================
@@ -2207,101 +1962,11 @@ export function createStore(dbPath?: string, options?: CreateStoreOptions): Stor
   return store;
 }
 
-export type CollectionInfo = {
-  name: string;
-  path: string | null;
-  pattern: string | null;
-  documents: number;
-  lastUpdated: string;
-  /** Distinct metadata keys declared in this collection. */
-  metadataKeyCount: number;
-  /**
-   * The most covered metadata keys in this collection, with coverage and
-   * types, by coverage. Windowed to STATUS_METADATA_KEY_LIMIT; `listMetadata`
-   * pages through the rest.
-   */
-  metadataKeys: MetadataKeyOverview[];
-};
-
-/** Keys a status view names per collection before pointing at discovery. */
-export const STATUS_METADATA_KEY_LIMIT = 10;
-
-export type IndexStatus = {
-  totalDocuments: number;
-  needsEmbedding: number;
-  hasVectorIndex: boolean;
-  /** Active documents without current, error-free metadata extraction. */
-  pendingMetadata: number;
-  collections: CollectionInfo[];
-};
-
-/** Index facts for initialization, without computing unused metadata overviews. */
-export type IndexStatusSummary = Omit<IndexStatus, "collections"> & {
-  collections: Omit<CollectionInfo, "metadataKeyCount" | "metadataKeys">[];
-};
 
 // =============================================================================
 // Index health
 // =============================================================================
 
-export type EmbeddingVectorSample = {
-  hash: string;
-  seq: number;
-  pos: number;
-  body: string;
-  path: string;
-};
-
-export function getEmbeddingVectorSamples(db: Database, model: string, fingerprint: string, sampleSize: number = 3): EmbeddingVectorSample[] {
-  // Limit chunk identities before reading bodies. Joining bodies to every chunk
-  // and duplicate path can make a three-row sample sort gigabytes of text.
-  return db.prepare(`
-    WITH sampled AS MATERIALIZED (
-      SELECT cv.hash, cv.seq, cv.pos
-      FROM content_vectors cv
-      JOIN content c ON c.hash = cv.hash
-      WHERE cv.model = ? AND cv.embed_fingerprint = ?
-        AND EXISTS (
-          SELECT 1 FROM documents d WHERE d.hash = cv.hash AND d.active = 1
-        )
-      ORDER BY random()
-      LIMIT ?
-    )
-    SELECT sampled.hash, sampled.seq, sampled.pos, c.doc AS body,
-      (SELECT MIN(d.path) FROM documents d
-       WHERE d.hash = sampled.hash AND d.active = 1) AS path
-    FROM sampled
-    JOIN content c ON c.hash = sampled.hash
-  `).all<EmbeddingVectorSample>(model, fingerprint, sampleSize);
-}
-
-export function getHashesNeedingEmbedding(db: Database, collection?: string, model: string = DEFAULT_EMBED_MODEL): number {
-  const collectionFilter = collection ? `AND d.collection = ?` : ``;
-  const fingerprint = getEmbeddingFingerprint(model);
-  return withLazyContentVectorMigration(db, () => {
-    const stmt = db.prepare(`
-      SELECT COUNT(DISTINCT d.hash) as count
-      FROM documents d
-      LEFT JOIN (
-        SELECT hash, model, COUNT(*) AS chunk_count, MAX(total_chunks) AS expected_chunks
-        FROM content_vectors
-        WHERE model = ? AND embed_fingerprint = ?
-        GROUP BY hash, model, embed_fingerprint
-      ) v ON d.hash = v.hash
-      WHERE d.active = 1
-        AND (v.hash IS NULL OR v.chunk_count < v.expected_chunks)
-        ${collectionFilter}
-    `);
-    const result = (collection ? stmt.get(model, fingerprint, collection) : stmt.get(model, fingerprint)) as { count: number };
-    return result.count;
-  });
-}
-
-export type IndexHealthInfo = {
-  needsEmbedding: number;
-  totalDocs: number;
-  daysStale: number | null;
-};
 
 export type LegacyFingerprintAdoptionResult = {
   checked: boolean;
@@ -2410,636 +2075,26 @@ export async function maybeAdoptLegacyEmbeddingFingerprint(store: Store, model: 
   });
 }
 
-export function getIndexHealth(db: Database, model: string = DEFAULT_EMBED_MODEL): IndexHealthInfo {
-  const needsEmbedding = getHashesNeedingEmbedding(db, undefined, model);
-  const totalDocs = (db.prepare(`SELECT COUNT(*) as count FROM documents WHERE active = 1`).get() as { count: number }).count;
-
-  const mostRecent = db.prepare(`SELECT MAX(modified_at) as latest FROM documents WHERE active = 1`).get() as { latest: string | null };
-  let daysStale: number | null = null;
-  if (mostRecent?.latest) {
-    const lastUpdate = new Date(mostRecent.latest);
-    daysStale = Math.floor((Date.now() - lastUpdate.getTime()) / (24 * 60 * 60 * 1000));
-  }
-
-  return { needsEmbedding, totalDocs, daysStale };
-}
 
 // =============================================================================
 // Caching
 // =============================================================================
 
-export type CacheKeyBody = {
-  query?: string;
-  model?: string;
-  chunk?: string;
-  file?: string;
-  /** Digest of the ordered candidate list, for scores relative to that list. */
-  candidates?: string;
-};
-
-export function getCacheKey(url: string, body: CacheKeyBody): string {
-  const hash = createHash("sha256");
-  hash.update(url);
-  hash.update(JSON.stringify(body));
-  return hash.digest("hex");
-}
-
-export function getCachedResult(db: Database, cacheKey: string): string | null {
-  const row = db.prepare(`SELECT result FROM llm_cache WHERE hash = ?`).get(cacheKey) as { result: string } | null;
-  return row?.result ?? null;
-}
-
-export function setCachedResult(db: Database, cacheKey: string, result: string): void {
-  const now = new Date().toISOString();
-  db.prepare(`INSERT OR REPLACE INTO llm_cache (hash, result, created_at) VALUES (?, ?, ?)`).run(cacheKey, result, now);
-  if (Math.random() < 0.01) {
-    db.exec(`DELETE FROM llm_cache WHERE hash NOT IN (SELECT hash FROM llm_cache ORDER BY created_at DESC LIMIT 1000)`);
-  }
-}
-
-export function clearCache(db: Database): void {
-  db.exec(`DELETE FROM llm_cache`);
-}
 
 // =============================================================================
 // Cleanup and maintenance operations
 // =============================================================================
 
-/**
- * Delete cached LLM API responses.
- * Returns the number of cached responses deleted.
- */
-export function deleteLLMCache(db: Database): number {
-  const result = db.prepare(`DELETE FROM llm_cache`).run();
-  return result.changes;
-}
-
-/**
- * Remove inactive document records (active = 0).
- * Returns the number of inactive documents deleted.
- */
-export function deleteInactiveDocuments(db: Database): number {
-  const result = db.prepare(`DELETE FROM documents WHERE active = 0`).run();
-  return result.changes;
-}
-
-/**
- * Remove orphaned content hashes that are not referenced by any document.
- * Inactive documents are soft-deleted tombstones, so their content rows must
- * remain referenced until deleteInactiveDocuments() hard-deletes them.
- * Returns the number of orphaned content hashes deleted.
- */
-export function cleanupOrphanedContent(db: Database): number {
-  const result = db.prepare(`
-    DELETE FROM content
-    WHERE hash NOT IN (SELECT DISTINCT hash FROM documents)
-  `).run();
-  return result.changes;
-}
-
-/**
- * Count content hashes that would be unreferenced after inactive documents
- * are hard-deleted. Shared hashes still used by an active document are kept.
- */
-export function countOrphanedContent(db: Database): number {
-  const row = db.prepare(`
-    SELECT COUNT(*) as c FROM content
-    WHERE hash NOT IN (SELECT DISTINCT hash FROM documents WHERE active = 1)
-  `).get() as { c: number };
-  return row.c;
-}
-
-const ORPHANED_VECTOR_COUNT_SQL = `
-  SELECT COUNT(*) as c FROM content_vectors cv
-  WHERE NOT EXISTS (
-    SELECT 1 FROM documents d WHERE d.hash = cv.hash AND d.active = 1
-  )
-`;
-
-/**
- * Count embedding chunks whose hash is not referenced by any active document.
- * Reads `content_vectors` only, so this works even when sqlite-vec is unavailable (#768).
- */
-export function countOrphanedVectors(db: Database): number {
-  try {
-    return withLazyContentVectorMigration(db, () => {
-      const row = db.prepare(ORPHANED_VECTOR_COUNT_SQL).get() as { c: number };
-      return row.c;
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/no such table/i.test(message)) return 0;
-    throw error;
-  }
-}
-
-/**
- * Remove vector rows whose (hash, collection) no active document references,
- * and the content_vectors rows of hashes no active document references at
- * all. Returns the number of orphaned chunks deleted.
- */
-export function cleanupOrphanedVectors(db: Database): number {
-  // sqlite-vec may not be loaded (e.g. Bun's bun:sqlite lacks loadExtension).
-  // The vec0 table can appear in sqlite_master from a prior session, but
-  // querying it without the module loaded would crash (#380).
-  if (!isSqliteVecAvailable()) {
-    return 0;
-  }
-  const layout = vecLayout(db);
-  if (layout.kind !== "partitioned" || !vecTableReadable(db, layout)) {
-    return 0;
-  }
-
-  return withLazyContentVectorMigration(db, () => {
-    // The count and both DELETEs share one transaction: an interruption
-    // between them (crash, SQLITE_BUSY) would leave content_vectors claiming
-    // chunks the index no longer holds, and a revived hash would then be
-    // skipped by getHashesNeedingEmbedding and stay unsearchable. Run it
-    // BEGIN IMMEDIATE: upgrading a deferred read snapshot under a concurrent
-    // WAL writer fails with SQLITE_BUSY_SNAPSHOT instead of honoring the busy
-    // timeout. Nested callers still get a savepoint.
-    const cleanup = db.transaction(() => {
-      const orphanRows = db.prepare(`
-        SELECT vr.id FROM ${VEC_ROWS_TABLE} vr
-        JOIN ${VEC_COLLECTION_IDS_TABLE} ci ON ci.id = vr.collection_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM documents d WHERE d.hash = vr.hash AND d.collection = ci.name AND d.active = 1
-        )
-      `).all() as { id: number }[];
-      const orphanedChunks = (db.prepare(ORPHANED_VECTOR_COUNT_SQL).get() as { c: number }).c;
-      if (orphanRows.length === 0 && orphanedChunks === 0) {
-        return 0;
-      }
-
-      deletePartitionRows(db, orphanRows.map((row) => row.id));
-      db.exec(`
-        DELETE FROM content_vectors WHERE hash NOT IN (
-          SELECT hash FROM documents WHERE active = 1
-        )
-      `);
-
-      return Math.max(orphanRows.length, orphanedChunks);
-    });
-
-    return cleanup.immediate();
-  });
-}
-
-/**
- * Repack the vector table when fewer than this share of its chunk reads hold
- * live rows. vec0 places an insert in the first free slot of its newest chunk
- * and reclaims a chunk only once it is empty, so a delete in any older chunk
- * leaves a hole that every brute-force scan still reads; at 36% occupancy a
- * scan took twice as long as on a packed copy of the same rows.
- */
-const VEC_REPACK_BELOW_OCCUPANCY = 0.9;
-
-/** Chunks filled below this share have their live rows moved to the tail. */
-const VEC_REPACK_CHUNK_FILL = 0.9;
-
-export type VectorTableLayout = {
-  rows: number;
-  chunks: number;
-  /** Chunks a freshly packed table needs for the same rows. */
-  neededChunks: number;
-  /** neededChunks over chunks: the share of a scan's chunk reads that hold live rows. */
-  occupancy: number;
-};
-
-interface VecChunkRow {
-  chunkId: number;
-  size: number;
-  partition: number;
-  validity: Uint8Array;
-  rowids: Uint8Array;
-}
-
-/** A plan for repackVectors: the table's chunk layout and the chunks it would move. */
-type VecRepackPlan = { layout: VectorTableLayout; sparse: number[] };
-
-/** The partitioned vec0 table when sqlite-vec is loaded and the table answers; null otherwise. */
-function readableVectorLayout(db: Database): Extract<VecLayout, { kind: "partitioned" }> | null {
-  if (!isSqliteVecAvailable()) return null;
-  const layout = vecLayout(db);
-  return layout.kind === "partitioned" && vecTableReadable(db, layout) ? layout : null;
-}
-
-/**
- * Chunk layout of the vector table from vec0's shadow tables, and the chunks
- * a repack would move: those filled below VEC_REPACK_CHUNK_FILL, except each
- * partition's newest. Rows of different partitions never share a chunk, so a
- * packed table needs ceil(rows / chunk size) chunks in each partition. With
- * `dropOrphans` the plan is for the table as cleanupOrphanedVectors will
- * leave it; vec0 drops a chunk with its last row, so a chunk holding only
- * orphans is gone from that layout.
- */
-function vectorRepackPlan(db: Database, dropOrphans: boolean = false): VecRepackPlan | null {
-  const layout = readableVectorLayout(db);
-  if (!layout) return null;
-  const orphansByChunk = new Map<number, number>();
-  if (dropOrphans) {
-    const rows = db.prepare(`
-      SELECT r.chunk_id AS chunkId, COUNT(*) AS n
-      FROM ${VEC_ROWS_TABLE} vr
-      JOIN ${VEC_COLLECTION_IDS_TABLE} ci ON ci.id = vr.collection_id
-      JOIN ${layout.shadow.rowids} r ON r.rowid = vr.id
-      WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.hash = vr.hash AND d.collection = ci.name AND d.active = 1)
-      GROUP BY r.chunk_id
-    `).all() as { chunkId: number; n: number }[];
-    for (const row of rows) orphansByChunk.set(row.chunkId, row.n);
-  }
-  const chunks = (db.prepare(`SELECT chunk_id AS chunkId, size, partition00 AS partition, validity FROM ${layout.shadow.chunks} ORDER BY chunk_id`).all() as Omit<VecChunkRow, "rowids">[])
-    .map((chunk) => ({ ...chunk, live: liveSlots(chunk).length - (orphansByChunk.get(chunk.chunkId) ?? 0) }))
-    .filter((chunk) => chunk.live > 0);
-  const rowsByPartition = new Map<number, number>();
-  const newestByPartition = new Map<number, number>();
-  for (const chunk of chunks) {
-    rowsByPartition.set(chunk.partition, (rowsByPartition.get(chunk.partition) ?? 0) + chunk.live);
-    newestByPartition.set(chunk.partition, chunk.chunkId);
-  }
-  let rows = 0;
-  let neededChunks = 0;
-  for (const chunk of chunks) {
-    if (newestByPartition.get(chunk.partition) !== chunk.chunkId) continue;
-    const partitionRows = rowsByPartition.get(chunk.partition)!;
-    rows += partitionRows;
-    neededChunks += Math.ceil(partitionRows / chunk.size);
-  }
-  const occupancy = chunks.length > 0 ? neededChunks / chunks.length : 1;
-  const sparse = chunks
-    .filter((chunk) => newestByPartition.get(chunk.partition) !== chunk.chunkId && chunk.live < chunk.size * VEC_REPACK_CHUNK_FILL)
-    .map((chunk) => chunk.chunkId);
-  return { layout: { rows, chunks: chunks.length, neededChunks, occupancy }, sparse };
-}
-
-/** Whether a plan is worth running: the table's scans read mostly holes and some chunk would move. */
-function repackWanted(plan: VecRepackPlan | null): plan is VecRepackPlan {
-  return plan !== null && plan.layout.occupancy < VEC_REPACK_BELOW_OCCUPANCY && plan.sparse.length > 0;
-}
-
-/** Chunk layout of the vector table from vec0's shadow tables, or null without a readable table. */
-export function vectorTableLayout(db: Database): VectorTableLayout | null {
-  return vectorRepackPlan(db)?.layout ?? null;
-}
-
-function liveSlots(chunk: { size: number; validity: Uint8Array }): number[] {
-  const slots: number[] = [];
-  for (let i = 0; i < chunk.size; i++) {
-    if ((chunk.validity[i >> 3]! >> (i & 7)) & 1) slots.push(i);
-  }
-  return slots;
-}
-
-/**
- * Compact the vector table in place: the live rows of every chunk that is
- * mostly holes are deleted and re-inserted under their rowid and partition,
- * one chunk per IMMEDIATE transaction. vec0 puts each insert in the first
- * free slot of its partition's newest chunk and drops a chunk once it is
- * empty, so the moved rows fill that partition's tail and the emptied chunks
- * vanish; each partition's newest chunk is left alone because that is where
- * its rows land. A transaction holds the write lock for at most one chunk of
- * rows, so concurrent embed and update runs interleave with it, and an
- * interrupted run leaves a consistent table that the next cleanup finishes.
- */
-export function repackVectors(db: Database, onChunk?: (moved: number, total: number) => void): VectorTableLayout | null {
-  const layout = readableVectorLayout(db);
-  const plan = vectorRepackPlan(db);
-  if (!layout || !plan) return null;
-  const chunkOf = db.prepare(`SELECT chunk_id AS chunkId, size, partition00 AS partition, validity, rowids FROM ${layout.shadow.chunks} WHERE chunk_id = ?`);
-  const newestOf = db.prepare(`SELECT MAX(chunk_id) AS chunkId FROM ${layout.shadow.chunks} WHERE partition00 = ?`);
-  const vectorOf = db.prepare(`SELECT embedding FROM ${layout.table} WHERE rowid = ?`);
-  const remove = db.prepare(`DELETE FROM ${layout.table} WHERE rowid = ?`);
-  const insert = db.prepare(`INSERT INTO ${layout.table} (rowid, collection_id, embedding) VALUES (?, ?, ?)`);
-  plan.sparse.forEach((chunkId, i) => {
-    db.transaction(() => {
-      // Read the chunk again under the write lock: since the plan was made, a
-      // concurrent embed or update may have emptied it, made it its
-      // partition's newest, or deleted a row whose rowid now belongs to
-      // another partition.
-      const chunk = chunkOf.get(chunkId) as VecChunkRow | undefined;
-      if (!chunk) return;
-      if ((newestOf.get(chunk.partition) as { chunkId: number }).chunkId === chunkId) return;
-      const rowids = new DataView(chunk.rowids.buffer, chunk.rowids.byteOffset, chunk.rowids.byteLength);
-      for (const slot of liveSlots(chunk)) {
-        const rowid = rowids.getBigInt64(slot * 8, true);
-        const row = vectorOf.get(rowid) as { embedding: Uint8Array } | undefined;
-        if (row === undefined) continue;
-        remove.run(rowid);
-        insert.run(rowid, vecInteger(chunk.partition), row.embedding);
-      }
-    }).immediate();
-    onChunk?.(i + 1, plan.sparse.length);
-  });
-  return vectorTableLayout(db);
-}
-
-/**
- * Run VACUUM to reclaim unused space in the database.
- * This operation rebuilds the database file to eliminate fragmentation.
- */
-export function vacuumDatabase(db: Database): void {
-  db.exec(`VACUUM`);
-}
-
-/**
- * Merge FTS5 b-trees so deleted rows (deactivated / hard-deleted documents)
- * leave `documents_fts_data`. VACUUM alone does not compact FTS5 (#550).
- */
-export function optimizeDocumentsFts(db: Database): void {
-  try {
-    db.exec(`INSERT INTO documents_fts(documents_fts) VALUES('optimize')`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/no such table/i.test(message)) return;
-    throw error;
-  }
-}
-
-export type CleanupStats = {
-  cacheCount: number;
-  orphanedVectors: number;
-  inactiveDocs: number;
-  orphanedContent: number;
-  /** Chunk layout of the vector table before any repack, null without a vector table. */
-  vectorLayout: VectorTableLayout | null;
-  /** True when the vector table was repacked (or, in a preview, would be). */
-  vectorsRepacked: boolean;
-};
-
-/** Counts what `runCleanup` would remove, including content only held by inactive docs. */
-export function previewCleanup(db: Database): CleanupStats {
-  const cacheCount = (db.prepare(`SELECT COUNT(*) as c FROM llm_cache`).get() as { c: number }).c;
-  const orphanedVectors = countOrphanedVectors(db);
-  const inactiveDocs = (db.prepare(`SELECT COUNT(*) as c FROM documents WHERE active = 0`).get() as { c: number }).c;
-  const orphanedContent = countOrphanedContent(db);
-  const plan = vectorRepackPlan(db, true);
-  return { cacheCount, orphanedVectors, inactiveDocs, orphanedContent, vectorLayout: plan?.layout ?? null, vectorsRepacked: repackWanted(plan) };
-}
-
-export type CleanupHooks = {
-  /** Called with the layout right before a vector repack starts. */
-  onVectorRepack?: (layout: VectorTableLayout) => void;
-};
-
-/**
- * Full `qmd cleanup` sequence: drop cache, orphaned vectors, repack the vector
- * table when its chunks are mostly holes, inactive document rows, then the
- * content those rows were pinning, compact FTS5, vacuum.
- */
-export function runCleanup(db: Database, hooks: CleanupHooks = {}): CleanupStats {
-  const cacheCount = deleteLLMCache(db);
-  const orphanedVectors = cleanupOrphanedVectors(db);
-  const plan = vectorRepackPlan(db);
-  const vectorsRepacked = repackWanted(plan);
-  if (vectorsRepacked) {
-    hooks.onVectorRepack?.(plan.layout);
-    repackVectors(db);
-  }
-  const inactiveDocs = deleteInactiveDocuments(db);
-  const orphanedContent = cleanupOrphanedContent(db);
-  optimizeDocumentsFts(db);
-  vacuumDatabase(db);
-  return { cacheCount, orphanedVectors, inactiveDocs, orphanedContent, vectorLayout: plan?.layout ?? null, vectorsRepacked };
-}
 
 // =============================================================================
 // Document helpers
 // =============================================================================
 
-/**
- * Synchronous core of {@link hashContent}. Callers that hash while their write
- * batch holds the connection's transaction (collection scans, the CLI index
- * loop) must use this: awaiting a hash hands that transaction to whatever else
- * runs during the suspension.
- */
-export function hashContentSync(content: string): string {
-  return createHash("sha256").update(content).digest("hex");
-}
-
-export async function hashContent(content: string): Promise<string> {
-  return hashContentSync(content);
-}
-
-const titleExtractors: Record<string, (content: string) => string | null> = {
-  '.md': (content) => {
-    const match = content.match(/^##?[ \t]+([^\r\n]+)$/m);
-    if (match) {
-      const title = (match[1] ?? "").trim();
-      if (title === "📝 Notes" || title === "Notes") {
-        const nextMatch = content.match(/^##[ \t]+([^\r\n]+)$/m);
-        if (nextMatch?.[1]) return nextMatch[1].trim();
-      }
-      return title;
-    }
-    return null;
-  },
-  '.org': (content) => {
-    const titleProp = content.match(/^#\+TITLE:\s*(.+)$/im);
-    if (titleProp?.[1]) return titleProp[1].trim();
-    const heading = content.match(/^\*+\s+(.+)$/m);
-    if (heading?.[1]) return heading[1].trim();
-    return null;
-  },
-};
-
-export function extractTitle(content: string, filename: string): string {
-  const ext = filename.slice(filename.lastIndexOf('.')).toLowerCase();
-  const extractor = titleExtractors[ext];
-  if (extractor) {
-    const title = extractor(content);
-    if (title) return title;
-  }
-  return filename.replace(/\.[^.]+$/, "").split("/").pop() || filename;
-}
 
 // =============================================================================
 // Document indexing operations
 // =============================================================================
 
-/**
- * Insert content into the content table (content-addressable storage).
- * Uses INSERT OR IGNORE so duplicate hashes are skipped.
- */
-export function insertContent(db: Database, hash: string, content: string, createdAt: string): void {
-  db.prepare(`INSERT OR IGNORE INTO content (hash, doc, created_at) VALUES (?, ?, ?)`)
-    .run(hash, content, createdAt);
-}
-
-/**
- * Insert a new document into the documents table.
- * Returns the document's id so callers can attach document-scoped state.
- */
-export function insertDocument(
-  db: Database,
-  collectionName: string,
-  path: string,
-  title: string,
-  hash: string,
-  createdAt: string,
-  modifiedAt: string
-): number {
-  db.prepare(`
-    INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active)
-    VALUES (?, ?, ?, ?, ?, ?, 1)
-    ON CONFLICT(collection, path) DO UPDATE SET
-      title = excluded.title,
-      hash = excluded.hash,
-      modified_at = excluded.modified_at,
-      active = 1
-  `).run(collectionName, path, title, hash, createdAt, modifiedAt);
-
-  const row = db.prepare(`SELECT id FROM documents WHERE collection = ? AND path = ?`).get(collectionName, path) as { id: number } | undefined;
-  if (!row) throw new Error(`Document row missing after insert: ${collectionName}/${path}`);
-
-  rebuildDocumentFTS(db, row.id);
-  return row.id;
-}
-
-/**
- * Find an active document by collection name and path.
- */
-export function findActiveDocument(
-  db: Database,
-  collectionName: string,
-  path: string
-): { id: number; hash: string; title: string } | null {
-  const row = db.prepare(`
-    SELECT id, hash, title FROM documents
-    WHERE collection = ? AND path = ? AND active = 1
-  `).get(collectionName, path) as { id: number; hash: string; title: string } | undefined;
-  return row ?? null;
-}
-
-/**
- * Find an active document, falling back to a legacy handalized-path match.
- * If found under the pre-2.6 slug, renames it in-place and rebuilds the
- * FTS entry. Embeddings are keyed by content hash, so the rename is
- * safe — no re-embedding required.
- *
- * `livePaths`, when given, is the set of literal paths of every file in the
- * current scan of this collection. A legacy row whose path is in that set
- * belongs to a *different* file that still exists on disk, so it must never be
- * adopted — renaming it would evict that file from the index (#717).
- *
- * @internal Used by reindexCollection and indexFiles during qmd update.
- * Returns null if the document does not exist under either path.
- */
-export function findOrMigrateLegacyDocument(
-  db: Database,
-  collectionName: string,
-  path: string,
-  livePaths?: ReadonlySet<string>
-): { id: number; hash: string; title: string } | null {
-  const existing = findActiveDocument(db, collectionName, path);
-  if (existing) return existing;
-
-  // Do not use a case-insensitive fallback here. Case-sensitive filesystems can
-  // contain distinct paths such as `README.md` and `readme.md`; collapsing them
-  // makes one document disappear on every update. Legacy case-only migrations
-  // require an explicit, operator-reviewed migration instead of implicit lookup.
-
-  // Handalized-path match: existing DBs indexed with handelize() stored slugged paths
-  // like "Budget-Revenue-Q4-2024.md" for a raw path like "Budget & Revenue (Q4) [2024].md".
-  // Try matching the handalized form of the incoming raw path against the DB so that
-  // qmd update on an old index can rename the row to the literal path.
-  //
-  // Many literal paths map onto the same slug ("a b.md", "a_b.md", "a-b.md"), so
-  // a match is only evidence of a stale row when no live file already owns that
-  // path. Without this guard, indexing "2026_06_16.md" next to an existing
-  // "2026-06-16.md" renames the latter's row and the hyphenated file silently
-  // disappears from the index (#717).
-  type LegacyRow = { id: number; hash: string; title: string; path: string };
-  let legacyHandalized: LegacyRow | undefined;
-  try {
-    const handleized = handelize(path);
-    if (handleized !== path) {
-      const row = db.prepare(`
-        SELECT id, hash, title, path FROM documents
-        WHERE collection = ? AND path = ? AND active = 1
-        ORDER BY id
-        LIMIT 1
-      `).get(collectionName, handleized) as LegacyRow | undefined;
-      if (row && !livePaths?.has(row.path)) legacyHandalized = row;
-    }
-  } catch {
-    // handelize throws on invalid paths; just skip
-  }
-
-  const legacy = legacyHandalized;
-  if (!legacy) return null;
-
-  // Wrap rename + FTS rebuild in a transaction for atomicity.
-  const migrate = db.transaction(() => {
-    // Use OR IGNORE so a UNIQUE conflict (e.g. both "readme.md" and
-    // "README.md" already exist) is a no-op rather than crashing.
-    const result = db.prepare(
-      `UPDATE OR IGNORE documents SET path = ? WHERE id = ? AND active = 1`
-    ).run(path, legacy.id);
-
-    if (result.changes === 0) return false;
-
-    rebuildDocumentFTS(db, legacy.id);
-
-    return true;
-  });
-
-  if (!migrate()) return null;
-
-  return findActiveDocument(db, collectionName, path);
-}
-
-/**
- * Update the title and modified_at timestamp for a document.
- */
-export function updateDocumentTitle(
-  db: Database,
-  documentId: number,
-  title: string,
-  modifiedAt: string
-): void {
-  db.prepare(`UPDATE documents SET title = ?, modified_at = ? WHERE id = ?`)
-    .run(title, modifiedAt, documentId);
-  rebuildDocumentFTS(db, documentId);
-}
-
-/**
- * Update an existing document's hash, title, and modified_at timestamp.
- * Used when content changes but the file path stays the same.
- */
-export function updateDocument(
-  db: Database,
-  documentId: number,
-  title: string,
-  hash: string,
-  modifiedAt: string
-): void {
-  db.prepare(`UPDATE documents SET title = ?, hash = ?, modified_at = ? WHERE id = ?`)
-    .run(title, hash, modifiedAt, documentId);
-  rebuildDocumentFTS(db, documentId);
-}
-
-/**
- * Deactivate a document (mark as inactive but don't delete).
- */
-export function deactivateDocument(db: Database, collectionName: string, path: string): void {
-  db.prepare(`UPDATE documents SET active = 0 WHERE collection = ? AND path = ? AND active = 1`)
-    .run(collectionName, path);
-}
-
-/**
- * Get all active document paths for a collection.
- */
-export function getActiveDocumentPaths(db: Database, collectionName: string): string[] {
-  const stmt = db.prepare(`
-    SELECT path FROM documents WHERE collection = ? AND active = 1
-  `);
-  // Large-result query (up to 5k per collection): use iterate() to bound heap
-  const paths: string[] = [];
-  for (const r of stmt.iterate(collectionName) as IterableIterator<{ path: string }>) {
-    paths.push(r.path);
-  }
-  return paths;
-}
 
 export { formatQueryForEmbedding, formatDocForEmbedding };
 
@@ -3290,670 +2345,16 @@ export function matchFilesByGlob(db: Database, pattern: string): { filepath: str
 // object's public interface (D6). Do not consolidate; each mirrors exactly the
 // SQL the CLI used to run inline so the relocation is behavior-preserving.
 
-/** SELECT COUNT(*) FROM documents WHERE active = 1 */
-export function countActiveDocuments(db: Database): number {
-  return (db.prepare(`SELECT COUNT(*) as count FROM documents WHERE active = 1`).get() as { count: number }).count;
-}
-
-/** SELECT COUNT(*) FROM content_vectors */
-export function countContentVectors(db: Database): number {
-  return (db.prepare(`SELECT COUNT(*) as count FROM content_vectors`).get() as { count: number }).count;
-}
-
-/** SELECT MAX(modified_at) FROM documents WHERE active = 1 */
-export function getLatestDocumentModifiedAt(db: Database): string | null {
-  return (db.prepare(`SELECT MAX(modified_at) as latest FROM documents WHERE active = 1`).get() as { latest: string | null }).latest;
-}
-
-/**
- * SELECT d.hash FROM documents WHERE collection+path AND active=1.
- * Source of a document's docid (first 6 hash chars). Distinct from
- * findDocuments(): returns only the hash, no body. See spec §8.3.
- */
-export function getDocumentHash(db: Database, collection: string, path: string): string | null {
-  const row = db.prepare(`
-    SELECT d.hash as hash
-    FROM documents d
-    WHERE d.collection = ? AND d.path = ? AND d.active = 1
-  `).get(collection, path) as { hash: string } | null;
-  return row?.hash ?? null;
-}
-
-/** SELECT content.doc AS body, d.title WHERE collection+path AND active=1. */
-export function getDocumentContent(db: Database, collection: string, path: string): { body: string; title: string } | null {
-  return (db.prepare(`
-    SELECT content.doc as body, d.title
-    FROM documents d
-    JOIN content ON content.hash = d.hash
-    WHERE d.collection = ? AND d.path = ? AND d.active = 1
-  `).get(collection, path) as { body: string; title: string } | undefined) ?? null;
-}
-
-/** SELECT COUNT(*) FROM documents WHERE collection=? AND active=1. */
-export function countDocumentsInCollection(db: Database, collection: string): number {
-  return (db.prepare(`
-    SELECT COUNT(*) as file_count
-    FROM documents d
-    WHERE d.collection = ? AND d.active = 1
-  `).get(collection) as { file_count: number }).file_count;
-}
-
-/**
- * List active documents in a collection with title/mtime/size, ordered by path.
- * Optional pathPrefix restricts to paths under it, matched literally (LIKE
- * wildcards in the prefix are escaped). Verbatim relocation of qmd.ts's
- * listFiles query (both variants).
- */
-export function listDocumentsWithMeta(
-  db: Database,
-  collection: string,
-  pathPrefix?: string
-): { path: string; title: string; modified_at: string; size: number }[] {
-  type Row = { path: string; title: string; modified_at: string; size: number };
-  if (pathPrefix) {
-    return db.prepare(`
-      SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
-      FROM documents d
-      JOIN content ct ON d.hash = ct.hash
-      WHERE d.collection = ? AND d.path LIKE ? ESCAPE '#' AND d.active = 1
-      ORDER BY d.path
-    `).all(collection, `${escapeLikePattern(pathPrefix)}%`) as Row[];
-  }
-  return db.prepare(`
-    SELECT d.path, d.title, d.modified_at, LENGTH(ct.doc) as size
-    FROM documents d
-    JOIN content ct ON d.hash = ct.hash
-    WHERE d.collection = ? AND d.active = 1
-    ORDER BY d.path
-  `).all(collection) as Row[];
-}
-
-/** SELECT sqlite_version() — kept separate from getVecVersion so a failure in
- * one doctor probe does not swallow the other (spec §8.2). */
-export function getSqliteVersion(db: Database): string {
-  return (db.prepare(`SELECT sqlite_version() AS version`).get() as { version: string }).version;
-}
-
-/** SELECT vec_version() (requires the sqlite-vec extension). Separate from
- * getSqliteVersion for independent doctor failure semantics (spec §8.2). */
-export function getVecVersion(db: Database): string {
-  return (db.prepare(`SELECT vec_version() AS version`).get() as { version: string }).version;
-}
-
-/** GROUP BY model+embed_fingerprint over content_vectors (doctor fingerprint report). */
-export function getEmbeddingFingerprintGroups(
-  db: Database
-): { model: string; fingerprint: string; docs: number; chunks: number }[] {
-  return db.prepare(`
-    SELECT model, embed_fingerprint AS fingerprint, COUNT(DISTINCT hash) AS docs, COUNT(*) AS chunks
-    FROM content_vectors
-    GROUP BY model, embed_fingerprint
-    ORDER BY chunks DESC, model, embed_fingerprint
-  `).all() as { model: string; fingerprint: string; docs: number; chunks: number }[];
-}
 
 // =============================================================================
 // Context
 // =============================================================================
 
-/**
- * Get context for a file path using hierarchical inheritance.
- * Contexts are collection-scoped and inherit from parent directories.
- * For example, context at "/talks" applies to "/talks/2024/keynote.md".
- *
- * @param db Database instance (unused - kept for compatibility)
- * @param collectionName Collection name
- * @param path Relative path within the collection
- * @returns Context string or null if no context is defined
- */
-export function getContextForPath(db: Database, collectionName: string, path: string): string | null {
-  const coll = getStoreCollection(db, collectionName);
-
-  if (!coll) return null;
-
-  // Collect ALL matching contexts (global + all path prefixes)
-  const contexts: string[] = [];
-
-  // Add global context if present
-  const globalCtx = getStoreGlobalContext(db);
-  if (globalCtx) {
-    contexts.push(globalCtx);
-  }
-
-  // Add all matching path contexts (from most general to most specific)
-  if (coll.context) {
-    const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-
-    // Collect all matching prefixes
-    const matchingContexts: { prefix: string; context: string }[] = [];
-    for (const [prefix, context] of Object.entries(coll.context)) {
-      const normalizedPrefix = prefix.startsWith("/") ? prefix : `/${prefix}`;
-      if (normalizedPath.startsWith(normalizedPrefix)) {
-        matchingContexts.push({ prefix: normalizedPrefix, context });
-      }
-    }
-
-    // Sort by prefix length (shortest/most general first)
-    matchingContexts.sort((a, b) => a.prefix.length - b.prefix.length);
-
-    // Add all matching contexts
-    for (const match of matchingContexts) {
-      contexts.push(match.context);
-    }
-  }
-
-  // Join all contexts with double newline
-  return contexts.length > 0 ? contexts.join('\n\n') : null;
-}
-
-/**
- * Get context for a file path (virtual or filesystem).
- * Resolves the collection and relative path from the DB store_collections table.
- */
-export function getContextForFile(db: Database, filepath: string): string | null {
-  // Handle undefined or null filepath
-  if (!filepath) return null;
-
-  // Get all collections from DB
-  const collections = getStoreCollections(db);
-
-  // Parse virtual path format: qmd://collection/path
-  let collectionName: string | null = null;
-  let relativePath: string | null = null;
-
-  const parsedVirtual = filepath.startsWith('qmd://') ? parseVirtualPath(filepath) : null;
-  if (parsedVirtual) {
-    collectionName = parsedVirtual.collectionName;
-    relativePath = parsedVirtual.path;
-  } else {
-    // Filesystem path: find which collection this absolute path belongs to
-    for (const coll of collections) {
-      // Skip collections with missing paths
-      if (!coll || !coll.path) continue;
-
-      if (filepath.startsWith(coll.path + '/') || filepath === coll.path) {
-        collectionName = coll.name;
-        // Extract relative path
-        relativePath = filepath.startsWith(coll.path + '/')
-          ? filepath.slice(coll.path.length + 1)
-          : '';
-        break;
-      }
-    }
-
-    if (!collectionName || relativePath === null) return null;
-  }
-
-  // Get the collection from DB
-  const coll = getStoreCollection(db, collectionName);
-  if (!coll) return null;
-
-  // Verify this document exists in the database
-  const doc = db.prepare(`
-    SELECT d.path
-    FROM documents d
-    WHERE d.collection = ? AND d.path = ? AND d.active = 1
-    LIMIT 1
-  `).get(collectionName, relativePath) as { path: string } | null;
-
-  if (!doc) return null;
-
-  // Collect ALL matching contexts (global + all path prefixes)
-  const contexts: string[] = [];
-
-  // Add global context if present
-  const globalCtx = getStoreGlobalContext(db);
-  if (globalCtx) {
-    contexts.push(globalCtx);
-  }
-
-  // Add all matching path contexts (from most general to most specific)
-  if (coll.context) {
-    const normalizedPath = relativePath.startsWith("/") ? relativePath : `/${relativePath}`;
-
-    // Collect all matching prefixes
-    const matchingContexts: { prefix: string; context: string }[] = [];
-    for (const [prefix, context] of Object.entries(coll.context)) {
-      const normalizedPrefix = prefix.startsWith("/") ? prefix : `/${prefix}`;
-      if (normalizedPath.startsWith(normalizedPrefix)) {
-        matchingContexts.push({ prefix: normalizedPrefix, context });
-      }
-    }
-
-    // Sort by prefix length (shortest/most general first)
-    matchingContexts.sort((a, b) => a.prefix.length - b.prefix.length);
-
-    // Add all matching contexts
-    for (const match of matchingContexts) {
-      contexts.push(match.context);
-    }
-  }
-
-  // Join all contexts with double newline
-  return contexts.length > 0 ? contexts.join('\n\n') : null;
-}
-
-/**
- * Get collection by name from DB store_collections table.
- */
-export function getCollectionByName(db: Database, name: string): { name: string; pwd: string; glob_pattern: string } | null {
-  const collection = getStoreCollection(db, name);
-  if (!collection) return null;
-
-  return {
-    name: collection.name,
-    pwd: collection.path,
-    glob_pattern: collection.pattern,
-  };
-}
-
-/**
- * List all collections with document counts from database.
- * Merges store_collections config with database statistics.
- */
-export function listCollections(db: Database): { name: string; pwd: string; glob_pattern: string; doc_count: number; active_count: number; last_modified: string | null; includeByDefault: boolean }[] {
-  const collections = getStoreCollections(db);
-
-  // Get document counts from database for each collection
-  const result = collections.map(coll => {
-    const stats = db.prepare(`
-      SELECT
-        COUNT(d.id) as doc_count,
-        SUM(CASE WHEN d.active = 1 THEN 1 ELSE 0 END) as active_count,
-        MAX(d.modified_at) as last_modified
-      FROM documents d
-      WHERE d.collection = ?
-    `).get(coll.name) as { doc_count: number; active_count: number; last_modified: string | null } | null;
-
-    return {
-      name: coll.name,
-      pwd: coll.path,
-      glob_pattern: coll.pattern,
-      doc_count: stats?.doc_count || 0,
-      active_count: stats?.active_count || 0,
-      last_modified: stats?.last_modified || null,
-      includeByDefault: coll.includeByDefault !== false,
-    };
-  });
-
-  return result;
-}
-
-/**
- * Drop a collection's vector partition and its id. With the vec0 table
- * present but sqlite-vec not loaded, the rows stay for cleanupOrphanedVectors
- * to remove once the extension loads, so the mapping never runs ahead of the
- * index.
- */
-function deleteVectorPartition(db: Database, collectionName: string): void {
-  const collectionId = resolveCollectionId(db, collectionName);
-  if (collectionId === undefined) return;
-  const layout = vecLayout(db);
-  if (layout.kind === "legacy") return;
-  if (layout.kind === "partitioned") {
-    if (!isSqliteVecAvailable()) return;
-    db.prepare(`DELETE FROM ${VEC_TABLE} WHERE collection_id = ?`).run(vecInteger(collectionId));
-  }
-  db.prepare(`DELETE FROM ${VEC_ROWS_TABLE} WHERE collection_id = ?`).run(collectionId);
-  deleteCollectionId(db, collectionName);
-}
-
-/**
- * Whether the index holds documents under this collection name.
- *
- * A rename target that owns documents is a real collection, not a name a config
- * sync reserved from an already published file. See
- * {@link assertRenameTargetAvailable}.
- */
-function hasCollectionDocuments(db: Database, name: string): boolean {
-  // Loose comparison: bun:sqlite returns null for "no row" and better-sqlite3
-  // returns undefined, so `!== undefined` reported every name as populated.
-  return db.prepare(`SELECT 1 FROM documents WHERE collection = ? LIMIT 1`).get(name) != null;
-}
-
-/**
- * Whether the index still holds anything keyed by this collection name:
- * documents, sync rows, processor state or a vector partition.
- *
- * The store_collections row is deliberately excluded. A config sync writes that
- * row straight from the configuration, so a removal or rename whose index half
- * failed — or that crashed between publishing the file and moving the index —
- * leaves the state below under the old name while the row already reflects the
- * published file. Re-running the command finishes that state; see
- * {@link reconcilePublishedRename}.
- */
-export function hasCollectionIndexState(db: Database, name: string): boolean {
-  // Loose comparison again: null from bun:sqlite, undefined from
-  // better-sqlite3 for "no row".
-  const hasRow = (sql: string): boolean => db.prepare(sql).get(name) != null;
-  return (
-    hasCollectionDocuments(db, name)
-    || hasRow(`SELECT 1 FROM file_sync_state WHERE collection = ? LIMIT 1`)
-    || hasRow(`SELECT 1 FROM processor_specs WHERE collection = ? LIMIT 1`)
-    || hasRow(`SELECT 1 FROM processor_modes WHERE collection = ? LIMIT 1`)
-    || hasRow(`SELECT 1 FROM processor_outputs WHERE collection = ? LIMIT 1`)
-    || hasRow(`SELECT 1 FROM processor_sources WHERE collection = ? LIMIT 1`)
-    || resolveCollectionId(db, name) !== undefined
-  );
-}
-
-/**
- * Refuse a rename whose target the index cannot take: a populated collection of
- * that name, or a removed collection of that name whose vector partition only a
- * sqlite-vec loaded build can drop.
- *
- * A caller that publishes the configuration before renaming the index calls
- * this first, so an ordinary refusal happens before the file changes. A target
- * row with no documents is not a refusal: a config sync writes rows from the
- * already published file, and {@link reconcilePublishedRename} finishes that
- * rename instead.
- */
-export function assertRenameTargetAvailable(db: Database, newName: string): void {
-  if (hasCollectionDocuments(db, newName)) {
-    throw new Error(`Collection '${newName}' already exists`);
-  }
-  if (resolveCollectionId(db, newName) !== undefined && !isSqliteVecAvailable()) {
-    throw new Error(
-      `Cannot rename to '${newName}': a removed collection of that name still has a vector partition, which only qmd with sqlite-vec loaded can drop. ` +
-      `Open qmd with sqlite-vec loaded and retry the rename.`
-    );
-  }
-}
-
-/**
- * Move every name-keyed index structure from `oldName` to `newName`:
- * documents, sync rows, the vector partition id and processor state.
- *
- * A removed collection keeps its id while sqlite-vec is not loaded to drop its
- * partition; the renamed collection's id cannot take that name.
- */
-function moveCollectionNameInIndex(db: Database, oldName: string, newName: string): void {
-  if (resolveCollectionId(db, newName) !== undefined) {
-    deleteVectorPartition(db, newName);
-    if (resolveCollectionId(db, newName) !== undefined) {
-      throw new Error(
-        `Cannot rename to '${newName}': a removed collection of that name still has a vector partition, which only qmd with sqlite-vec loaded can drop. ` +
-        `Open qmd with sqlite-vec loaded and retry the rename.`
-      );
-    }
-  }
-
-  db.prepare(`UPDATE documents SET collection = ? WHERE collection = ?`).run(newName, oldName);
-  // Refresh 4-column FTS rows (updated filepath) inside the same transaction
-  // since active updates are maintained in TypeScript rather than triggers.
-  const movedDocIds = db.prepare(
-    `SELECT id FROM documents WHERE collection = ? AND active = 1`
-  ).all(newName) as FtsRefreshId[];
-  if (movedDocIds.length > 0 && documentsFtsExists(db)) {
-    refreshFtsRowsFromDocuments(db, [movedDocIds]);
-  }
-  // The documents keep their ids and paths, so their sync rows stay valid
-  // under the new name. Rows already under it belong to no collection.
-  db.prepare(`DELETE FROM file_sync_state WHERE collection = ?`).run(newName);
-  db.prepare(`UPDATE file_sync_state SET collection = ? WHERE collection = ?`).run(newName, oldName);
-  renameCollectionId(db, oldName, newName);
-  renameProcessorState(db, oldName, newName);
-}
-
-/**
- * Remove a collection: its vector partition, its documents, the content no
- * active document references any more, and its store_collections row. Safe to
- * repeat: every step is keyed by the name, so finishing a removal that a
- * later config sync already dropped the row for still deletes what is left.
- */
-export function removeCollection(db: Database, collectionName: string): { deletedDocs: number; cleanedHashes: number } {
-  // One commit: a partition delete that lands without the documents delete
-  // leaves the mapping and id row out of step with the vec0 table, and the
-  // update-time orphan cleanup skips rows whose documents are still active.
-  return db.transaction(() => {
-    deleteVectorPartition(db, collectionName);
-
-    const docResult = db.prepare(`DELETE FROM documents WHERE collection = ?`).run(collectionName);
-    db.prepare(`DELETE FROM file_sync_state WHERE collection = ?`).run(collectionName);
-    removeProcessorState(db, collectionName);
-
-    const cleanupResult = db.prepare(`
-      DELETE FROM content
-      WHERE hash NOT IN (SELECT DISTINCT hash FROM documents WHERE active = 1)
-    `).run();
-
-    deleteStoreCollection(db, collectionName);
-
-    return {
-      deletedDocs: docResult.changes,
-      cleanedHashes: cleanupResult.changes,
-    };
-  }).immediate();
-}
-
-/**
- * Rename a collection: its documents, its vector partition id, and its
- * store_collections row. Throws when the target row already exists.
- */
-export function renameCollection(db: Database, oldName: string, newName: string): void {
-  // One commit: the vector id name is UNIQUE, so a rename that fails after
-  // the documents moved would leave them under a name whose partition id
-  // still belongs to the old one, and vector search would miss them.
-  db.transaction(() => {
-    renameStoreCollection(db, oldName, newName);
-    moveCollectionNameInIndex(db, oldName, newName);
-  }).immediate();
-}
-
-/**
- * Finish a rename whose configuration was already published: move whatever the
- * index still holds under `oldName` to `newName`.
- *
- * This is the recovery path for a rename interrupted after its file publish —
- * by a failed index commit or by a crash — and it is idempotent. The caller
- * must only invoke it with evidence of that specific rename (the configuration
- * scope's pending-rename marker, or the publication it just made): "the file no
- * longer lists the old name and lists another name" is not evidence, because
- * that other name may be an unrelated collection and moving documents into it
- * would corrupt its ownership.
- *
- * A config sync may already have written the target row from the published file
- * while the documents were still under the old name, so an existing target row
- * is not a conflict here; a target that owns documents is, and is refused
- * rather than merged. Returns whether the index held anything under either name.
- *
- * The configuration stays authoritative: if this throws, the file already
- * reflects the rename and re-running the same rename finishes it.
- */
-export function reconcilePublishedRename(db: Database, oldName: string, newName: string): boolean {
-  return db.transaction(() => {
-    const target = getStoreCollection(db, newName);
-    const touched =
-      hasCollectionIndexState(db, oldName)
-      || getStoreCollection(db, oldName) !== null
-      || target !== null;
-
-    if (target !== null) {
-      // The target row is what the published file says; the old row is stale.
-      if (hasCollectionDocuments(db, newName)) {
-        throw new Error(`Collection '${newName}' already exists`);
-      }
-      deleteStoreCollection(db, oldName);
-    } else {
-      renameStoreCollection(db, oldName, newName);
-    }
-
-    moveCollectionNameInIndex(db, oldName, newName);
-    return touched;
-  }).immediate();
-}
 
 // =============================================================================
 // Context Management Operations
 // =============================================================================
 
-/**
- * Insert or update a context for a specific collection and path prefix.
- *
- * `store_collections` is keyed by name (`TEXT PRIMARY KEY`), not an integer id.
- * #754 retargeted this query from the dropped `collections` table but left
- * `WHERE id = ?`, which throws `no such column: id`.
- */
-export function insertContext(db: Database, collectionName: string, pathPrefix: string, context: string): void {
-  const coll = db.prepare(`SELECT name FROM store_collections WHERE name = ?`).get(collectionName) as { name: string } | null;
-  if (!coll) {
-    throw new Error(`Collection '${collectionName}' not found`);
-  }
-
-  updateStoreContext(db, coll.name, pathPrefix, context);
-}
-
-/**
- * Delete a context for a specific collection and path prefix.
- * Returns the number of contexts deleted.
- */
-export function deleteContext(db: Database, collectionName: string, pathPrefix: string): number {
-  // Remove context from store_collections
-  const success = removeStoreContext(db, collectionName, pathPrefix);
-  return success ? 1 : 0;
-}
-
-/**
- * Delete all global contexts (contexts with empty path_prefix).
- * Returns the number of contexts deleted.
- */
-export function deleteGlobalContexts(db: Database): number {
-  let deletedCount = 0;
-
-  // Remove global context
-  setStoreGlobalContext(db, undefined);
-  deletedCount++;
-
-  // Remove root context (empty string) from all collections
-  const collections = getStoreCollections(db);
-  for (const coll of collections) {
-    const success = removeStoreContext(db, coll.name, '');
-    if (success) {
-      deletedCount++;
-    }
-  }
-
-  return deletedCount;
-}
-
-/**
- * List all contexts, grouped by collection.
- * Returns contexts ordered by collection name, then by path prefix length (longest first).
- */
-export function listPathContexts(db: Database): { collection_name: string; path_prefix: string; context: string }[] {
-  const allContexts = getStoreContexts(db);
-
-  // Convert to expected format and sort
-  return allContexts.map(ctx => ({
-    collection_name: ctx.collection,
-    path_prefix: ctx.path,
-    context: ctx.context,
-  })).sort((a, b) => {
-    // Sort by collection name first
-    if (a.collection_name !== b.collection_name) {
-      return a.collection_name.localeCompare(b.collection_name);
-    }
-    // Then by path prefix length (longest first)
-    if (a.path_prefix.length !== b.path_prefix.length) {
-      return b.path_prefix.length - a.path_prefix.length;
-    }
-    // Then alphabetically
-    return a.path_prefix.localeCompare(b.path_prefix);
-  });
-}
-
-/**
- * Get all collections (name only - from YAML config).
- */
-export function getAllCollections(db: Database): { name: string }[] {
-  const collections = getStoreCollections(db);
-  return collections.map(c => ({ name: c.name }));
-}
-
-/**
- * Check which collections don't have any context defined.
- * Returns collections that have no context entries at all (not even root context).
- */
-export function getCollectionsWithoutContext(db: Database): { name: string; pwd: string; doc_count: number }[] {
-  // Get all collections from DB
-  const allCollections = getStoreCollections(db);
-
-  // Filter to those without context
-  const collectionsWithoutContext: { name: string; pwd: string; doc_count: number }[] = [];
-
-  for (const coll of allCollections) {
-    // Check if collection has any context
-    if (!coll.context || Object.keys(coll.context).length === 0) {
-      // Get doc count from database
-      const stats = db.prepare(`
-        SELECT COUNT(d.id) as doc_count
-        FROM documents d
-        WHERE d.collection = ? AND d.active = 1
-      `).get(coll.name) as { doc_count: number } | null;
-
-      collectionsWithoutContext.push({
-        name: coll.name,
-        pwd: coll.path,
-        doc_count: stats?.doc_count || 0,
-      });
-    }
-  }
-
-  return collectionsWithoutContext.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * Get top-level directories in a collection that don't have context.
- * Useful for suggesting where context might be needed.
- */
-export function getTopLevelPathsWithoutContext(db: Database, collectionName: string): string[] {
-  // Get all paths in the collection from database
-  const paths = db.prepare(`
-    SELECT DISTINCT path FROM documents
-    WHERE collection = ? AND active = 1
-  `).all(collectionName) as { path: string }[];
-
-  // Get existing contexts for this collection from DB
-  const dbColl = getStoreCollection(db, collectionName);
-  if (!dbColl) return [];
-
-  const contextPrefixes = new Set<string>();
-  if (dbColl.context) {
-    for (const prefix of Object.keys(dbColl.context)) {
-      contextPrefixes.add(prefix);
-    }
-  }
-
-  // Extract top-level directories (first path component)
-  const topLevelDirs = new Set<string>();
-  for (const { path } of paths) {
-    const parts = path.split('/').filter(Boolean);
-    if (parts.length > 1) {
-      const dir = parts[0];
-      if (dir) topLevelDirs.add(dir);
-    }
-  }
-
-  // Filter out directories that already have context (exact or parent)
-  const missing: string[] = [];
-  for (const dir of topLevelDirs) {
-    let hasContext = false;
-
-    // Check if this dir or any parent has context
-    for (const prefix of contextPrefixes) {
-      if (prefix === '' || prefix === dir || dir.startsWith(prefix + '/')) {
-        hasContext = true;
-        break;
-      }
-    }
-
-    if (!hasContext) {
-      missing.push(dir);
-    }
-  }
-
-  return missing.sort();
-}
 
 // =============================================================================
 // FTS Search
@@ -4505,35 +2906,6 @@ async function getEmbedding(text: string, model: string, isQuery: boolean, sessi
   return result?.embedding || null;
 }
 
-/**
- * Get all unique content hashes that need embeddings (from active documents).
- * Returns hash, document body, and a sample path for display purposes.
- */
-export function getHashesForEmbedding(db: Database, model: string = DEFAULT_EMBED_MODEL): { hash: string; body: string; path: string }[] {
-  const fingerprint = getEmbeddingFingerprint(model);
-  return withLazyContentVectorMigration(db, () => {
-    const stmt = db.prepare(`
-    SELECT d.hash, ${cappedBodySql("c.doc")} as body, MIN(d.path) as path
-    FROM documents d
-    JOIN content c ON d.hash = c.hash
-    LEFT JOIN (
-      SELECT hash, model, COUNT(*) AS chunk_count, MAX(total_chunks) AS expected_chunks
-      FROM content_vectors
-      WHERE model = ? AND embed_fingerprint = ?
-      GROUP BY hash, model, embed_fingerprint
-    ) v ON d.hash = v.hash
-    WHERE d.active = 1
-      AND (v.hash IS NULL OR v.chunk_count < v.expected_chunks)
-    GROUP BY d.hash
-  `);
-    // Large-result query (up to 9k): use iterate() to stream, bound heap
-    const results: { hash: string; body: string; path: string }[] = [];
-    for (const row of stmt.iterate(model, fingerprint) as IterableIterator<{ hash: string; body: string; path: string }>) {
-      results.push(row);
-    }
-    return results;
-  });
-}
 
 /**
  * Clear embeddings for the whole index, or just for one collection.
@@ -4569,149 +2941,6 @@ export function clearAllEmbeddings(db: Database, collection?: string): void {
   }
 }
 
-/** The clear itself; clearAllEmbeddings() owns the index lock. */
-function clearEmbeddingsWithIndexLockHeld(db: Database, collection?: string): void {
-  if (!collection) {
-    db.transaction(() => {
-      db.exec(`DELETE FROM content_vectors`);
-      dropVectorIndex(db);
-    }).immediate();
-    return;
-  }
-
-  const exclusiveHashesQuery = `
-    SELECT DISTINCT d.hash
-    FROM documents d
-    WHERE d.collection = ? AND d.active = 1
-      AND NOT EXISTS (
-        SELECT 1 FROM documents d2
-        WHERE d2.hash = d.hash
-          AND d2.active = 1
-          AND d2.collection != d.collection
-      )
-  `;
-  const collectionId = resolveCollectionId(db, collection);
-
-  withLazyContentVectorMigration(db, () => db.transaction(() => {
-    if (collectionId !== undefined) {
-      const rows = db.prepare(`
-        SELECT id FROM ${VEC_ROWS_TABLE}
-        WHERE collection_id = ? AND hash IN (${exclusiveHashesQuery})
-      `).all(collectionId, collection) as { id: number }[];
-      deletePartitionRows(db, rows.map((row) => row.id));
-    }
-
-    db.prepare(`
-      DELETE FROM content_vectors
-      WHERE hash IN (${exclusiveHashesQuery})
-    `).run(collection);
-
-    const remaining = db
-      .prepare(`SELECT COUNT(*) AS n FROM content_vectors`)
-      .get() as { n: number };
-    if (remaining.n === 0) dropVectorIndex(db);
-  }).immediate());
-}
-
-/** Partition rows written per commit by copyVectorsToNewCollections. */
-export const VECTOR_COPY_BATCH_ROWS = 1000;
-
-/**
- * Give every active (hash, collection) pair whose chunks are embedded a row
- * in that collection's partition, copied from any partition that holds the
- * chunk, so a hash that gains a collection is searchable there without
- * another model call. A chunk no partition holds is queued for embedding by
- * deleting its hash's rows, which the pending detector then picks up.
- *
- * Rows commit in batches of VECTOR_COPY_BATCH_ROWS so a collection that gains
- * thousands of embedded hashes does not hold the write lock for the whole
- * copy; an interrupted run resumes from whatever missingPartitionRows still
- * reports.
- */
-export function copyVectorsToNewCollections(db: Database, collection?: string): { copied: number; queued: number } {
-  const layout = vecLayout(db);
-  if (layout.kind === "legacy" || !isSqliteVecAvailable()) return { copied: 0, queued: 0 };
-  return withLazyContentVectorMigration(db, () => {
-    const missing = missingPartitionRows(db, collection);
-    if (missing.length === 0) return { copied: 0, queued: 0 };
-    const writer = layout.kind === "partitioned" ? new PartitionWriter(db) : null;
-    const storedVector = writer ? storedEmbeddingLookup(db) : null;
-    const deleteChunks = db.prepare(`DELETE FROM content_vectors WHERE hash = ?`);
-    const queued = new Set<string>();
-    let copied = 0;
-    const copyBatch = (rows: MissingPartitionRow[]) => {
-      const queuedNow: string[] = [];
-      for (const row of rows) {
-        if (queued.has(row.hash)) continue;
-        const vector = storedVector?.(row.hash, row.seq);
-        if (!vector || !writer) {
-          queued.add(row.hash);
-          queuedNow.push(row.hash);
-          continue;
-        }
-        if (writer.writeToCollection(row.hash, row.seq, row.collection, vector)) copied++;
-      }
-      // Deleting by hash also removes rows an earlier batch already committed
-      // for it; the run-level set keeps a later batch from copying it again.
-      for (const hash of queuedNow) {
-        deletePartitionRowsOfHash(db, hash);
-        deleteChunks.run(hash);
-      }
-    };
-    for (let start = 0; start < missing.length; start += VECTOR_COPY_BATCH_ROWS) {
-      const batch = missing.slice(start, start + VECTOR_COPY_BATCH_ROWS);
-      db.transaction(() => copyBatch(batch)).immediate();
-    }
-    return { copied, queued: queued.size };
-  });
-}
-
-/**
- * Insert a single embedding: the content_vectors row plus one row in the
- * partition of every active collection that holds the hash, in one
- * transaction so a crash cannot leave the tables out of step. A hash with no
- * active document gets its content_vectors row only.
- */
-export function insertEmbedding(
-  db: Database,
-  hash: string,
-  seq: number,
-  pos: number,
-  embedding: Float32Array,
-  model: string,
-  embeddedAt: string,
-  totalChunks: number = 1,
-  fingerprint: string = getEmbeddingFingerprint(model)
-): void {
-  withLazyContentVectorMigration(db, () => {
-    db.transaction(() => {
-      db.prepare(`INSERT OR REPLACE INTO content_vectors (hash, seq, pos, model, embed_fingerprint, total_chunks, embedded_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(hash, seq, pos, model, fingerprint, totalChunks, embeddedAt);
-      for (const collection of activeCollectionsOfHash(db, hash)) {
-        upsertPartitionVector(db, hash, seq, allocateCollectionId(db, collection), embedding);
-      }
-    })();
-  });
-}
-
-function removeIncompleteEmbeddings(db: Database, expectedChunksByHash: Map<string, number>, model: string): number {
-  return withLazyContentVectorMigration(db, () => {
-    let removed = 0;
-    const rowsStmt = db.prepare(`SELECT seq FROM content_vectors WHERE hash = ? AND model = ?`);
-    const deleteContentStmt = db.prepare(`DELETE FROM content_vectors WHERE hash = ? AND model = ?`);
-
-    for (const [hash, expectedChunks] of expectedChunksByHash) {
-      const rows = rowsStmt.all(hash, model) as { seq: number }[];
-      if (rows.length === 0 || rows.length === expectedChunks) continue;
-
-      deletePartitionRowsOfHash(db, hash);
-      deleteContentStmt.run(hash, model);
-      removed += rows.length;
-    }
-
-    return removed;
-  });
-}
 
 // =============================================================================
 // Query expansion
@@ -5223,13 +3452,6 @@ export function getDocumentBody(db: Database, doc: DocumentResult | { filepath: 
 }
 
 
-/**
- * Escape a user-supplied string so it is matched literally by SQLite LIKE.
- * Uses '#' as the ESCAPE character (avoids quote-escaping pitfalls with '\\').
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/#/g, "##").replace(/%/g, "#%").replace(/_/g, "#_");
-}
 
 export type CommaListMatch = {
   collection: string;
@@ -5452,64 +3674,6 @@ export function findDocuments(
 // Status
 // =============================================================================
 
-export function getStatus(db: Database, model: string = DEFAULT_EMBED_MODEL): IndexStatus {
-  const statusSummary = getStatusSummary(db, model);
-  const metadataOverviews = listMetadataCollectionSummaries(db, STATUS_METADATA_KEY_LIMIT);
-  return {
-    ...statusSummary,
-    collections: statusSummary.collections.map(collection => {
-      const metadataOverview = metadataOverviews.get(collection.name);
-      return { ...collection, metadataKeyCount: metadataOverview?.totalKeys ?? 0, metadataKeys: metadataOverview?.keys ?? [] };
-    }),
-  };
-}
-
-export function getStatusSummary(db: Database, model: string = DEFAULT_EMBED_MODEL): IndexStatusSummary {
-  // DB is source of truth for collections — config provides supplementary metadata
-  const dbCollections = db.prepare(`
-    SELECT
-      collection as name,
-      COUNT(*) as active_count,
-      MAX(modified_at) as last_doc_update
-    FROM documents
-    WHERE active = 1
-    GROUP BY collection
-  `).all() as { name: string; active_count: number; last_doc_update: string | null }[];
-
-  // Build a lookup from store_collections for path/pattern metadata
-  const storeCollections = getStoreCollections(db);
-  const configLookup = new Map(storeCollections.map(c => [c.name, { path: c.path, pattern: c.pattern }]));
-
-  const collections: IndexStatusSummary["collections"] = dbCollections.map(row => {
-    const config = configLookup.get(row.name);
-    return {
-      name: row.name,
-      path: config?.path ?? null,
-      pattern: config?.pattern ?? null,
-      documents: row.active_count,
-      lastUpdated: row.last_doc_update || new Date().toISOString(),
-    };
-  });
-
-  // Sort by last update time (most recent first)
-  collections.sort((a, b) => {
-    if (!a.lastUpdated) return 1;
-    if (!b.lastUpdated) return -1;
-    return new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime();
-  });
-
-  const totalDocs = (db.prepare(`SELECT COUNT(*) as c FROM documents WHERE active = 1`).get() as { c: number }).c;
-  const needsEmbedding = getHashesNeedingEmbedding(db, undefined, model);
-  const hasVectors = hasVectorIndex(db);
-
-  return {
-    totalDocuments: totalDocs,
-    needsEmbedding,
-    hasVectorIndex: hasVectors,
-    pendingMetadata: countDocumentsPendingMetadata(db),
-    collections,
-  };
-}
 
 // =============================================================================
 // Snippet extraction

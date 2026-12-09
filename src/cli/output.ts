@@ -3,7 +3,6 @@
 import { existsSync } from "fs";
 import {
   extractSnippet,
-  resolveVirtualPath,
   addLineNumbers,
   type ChunkStrategy,
 } from "../store.js";
@@ -22,6 +21,9 @@ import {
 import {
   type HybridQueryExplain,
 } from "../core/explain.js";
+import {
+  resolveVirtualPath,
+} from "../storage/collections.js";
 
 export type OutputOptions = {
   format: OutputFormat;

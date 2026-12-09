@@ -3,8 +3,6 @@
 import type { Database } from "../../storage/db.js";
 import {
   searchFTS,
-  getContextForFile,
-  getIndexHealth,
   hybridQuery,
   vectorSearchQuery,
   structuredSearch,
@@ -26,6 +24,12 @@ import { type OutputOptions, printEmptySearchResults, outputResults } from "../o
 import {
   type ExpandedQuery,
 } from "../../core/results.js";
+import {
+  getContextForFile,
+} from "../../storage/contexts.js";
+import {
+  getIndexHealth,
+} from "../../storage/health.js";
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {

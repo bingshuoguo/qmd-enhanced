@@ -4,16 +4,8 @@ import type { Database } from "../../storage/db.js";
 import { join as pathJoin, resolve as pathResolve } from "path";
 import { realpathSync, existsSync, mkdirSync } from "fs";
 import {
-  listCollections,
-  removeCollection,
-  deleteStoreCollection,
-  hasCollectionIndexState,
-  assertRenameTargetAvailable,
-  reconcilePublishedRename,
   DEFAULT_GLOB,
   createStore,
-  syncConfigToDb,
-  invalidateConfigHash,
 } from "../../store.js";
 import {
   countDocumentsPendingMetadata,
@@ -67,6 +59,16 @@ import {
   parseVirtualPath,
   isVirtualPath,
 } from "../../core/paths.js";
+import {
+  listCollections,
+  removeCollection,
+  deleteStoreCollection,
+  hasCollectionIndexState,
+  assertRenameTargetAvailable,
+  reconcilePublishedRename,
+  syncConfigToDb,
+  invalidateConfigHash,
+} from "../../storage/collections.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {

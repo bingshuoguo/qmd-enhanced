@@ -16,10 +16,7 @@ import {
 } from "../../collections.js";
 import {
   DEFAULT_EMBED_MODEL,
-  countContentVectors,
-  getHashesNeedingEmbedding,
   inspectDocumentsFtsSchema,
-  syncConfigToDb,
 } from "../../store.js";
 import { RemoteEmbedder } from "../../runtime/remote-embed.js";
 import { readBoundedRegularDictFile, resolveZhDictPath } from "../../core/zh-tokenizer.js";
@@ -34,6 +31,15 @@ import {
   CHUNK_HEADER_VERSION,
   getEmbeddingFingerprint,
 } from "../../core/embedding-contract.js";
+import {
+  syncConfigToDb,
+} from "../../storage/collections.js";
+import {
+  countContentVectors,
+} from "../../storage/queries.js";
+import {
+  getHashesNeedingEmbedding,
+} from "../../storage/health.js";
 
 function expandHomePath(raw: string): string {
   const trimmed = raw.trim();

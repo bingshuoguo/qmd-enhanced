@@ -28,37 +28,11 @@ import {
   reindexCollection,
   EmbedLockBusyError,
   generateEmbeddings,
-  listCollections as storeListCollections,
-  syncConfigToDb,
-  invalidateConfigHash,
-  getStoreCollections,
-  getStoreCollection,
-  getStoreGlobalContext,
-  getStoreContexts,
-  upsertStoreCollection,
-  deleteStoreCollection,
-  renameStoreCollection,
-  removeCollection as removeIndexedCollection,
-  renameCollection as renameIndexedCollection,
-  reconcilePublishedRename,
-  assertRenameTargetAvailable,
-  hasCollectionIndexState,
-  updateStoreContext,
-  removeStoreContext,
-  setStoreGlobalContext,
-  vacuumDatabase,
-  cleanupOrphanedContent,
-  cleanupOrphanedVectors,
-  copyVectorsToNewCollections,
-  deleteLLMCache,
-  deleteInactiveDocuments,
   clearAllEmbeddings,
   type Store as InternalStore,
   type HybridQueryResult,
   type HybridQueryOptions,
   type StructuredSearchOptions,
-  type IndexStatus,
-  type IndexHealthInfo,
   type SearchHooks,
   type ReindexProgress,
   type ReindexResult,
@@ -135,6 +109,40 @@ import {
   type HybridQueryExplain,
 } from "./core/explain.js";
 import { hasProcessorMode } from "./storage/processor-state.js";
+import {
+  copyVectorsToNewCollections,
+} from "./storage/vectors.js";
+import {
+  listCollections as storeListCollections,
+  syncConfigToDb,
+  invalidateConfigHash,
+  getStoreCollections,
+  getStoreCollection,
+  getStoreGlobalContext,
+  getStoreContexts,
+  upsertStoreCollection,
+  deleteStoreCollection,
+  renameStoreCollection,
+  removeCollection as removeIndexedCollection,
+  renameCollection as renameIndexedCollection,
+  reconcilePublishedRename,
+  assertRenameTargetAvailable,
+  hasCollectionIndexState,
+  updateStoreContext,
+  removeStoreContext,
+  setStoreGlobalContext,
+} from "./storage/collections.js";
+import {
+  vacuumDatabase,
+  cleanupOrphanedContent,
+  cleanupOrphanedVectors,
+  deleteLLMCache,
+  deleteInactiveDocuments,
+} from "./storage/maintenance.js";
+import {
+  type IndexStatus,
+  type IndexHealthInfo,
+} from "./storage/health.js";
 
 // Re-export types for SDK consumers
 export type {

@@ -7,21 +7,6 @@ import { spawn as nodeSpawn } from "child_process";
 import { EMBED_LOCK_BUSY_MESSAGE } from "../embed-lock.js";
 import { readFileSync, statSync } from "fs";
 import {
-  listCollections,
-  getHashesNeedingEmbedding,
-  hashContentSync,
-  extractTitle,
-  clearCache,
-  insertContent,
-  insertDocument,
-  findOrMigrateLegacyDocument,
-  updateDocumentTitle,
-  updateDocument,
-  deactivateDocument,
-  getActiveDocumentPaths,
-  cleanupOrphanedContent,
-  cleanupOrphanedVectors,
-  copyVectorsToNewCollections,
   DEFAULT_EMBED_MAX_BATCH_BYTES,
   DEFAULT_EMBED_MAX_DOCS_PER_BATCH,
   DEFAULT_GLOB,
@@ -49,6 +34,33 @@ import {
 } from "../../core/paths.js";
 import { hasProcessorMode } from "../../storage/processor-state.js";
 import { isRemoteEmbedModel } from "../../core/model-presets.js";
+import {
+  copyVectorsToNewCollections,
+} from "../../storage/vectors.js";
+import {
+  listCollections,
+} from "../../storage/collections.js";
+import {
+  hashContentSync,
+  extractTitle,
+  insertContent,
+  insertDocument,
+  findOrMigrateLegacyDocument,
+  updateDocumentTitle,
+  updateDocument,
+  deactivateDocument,
+  getActiveDocumentPaths,
+} from "../../storage/documents.js";
+import {
+  clearCache,
+} from "../../storage/cache.js";
+import {
+  cleanupOrphanedContent,
+  cleanupOrphanedVectors,
+} from "../../storage/maintenance.js";
+import {
+  getHashesNeedingEmbedding,
+} from "../../storage/health.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).
