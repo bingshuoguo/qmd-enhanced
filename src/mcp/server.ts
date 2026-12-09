@@ -39,10 +39,10 @@ import {
 import { getConfigPath, loadConfig } from "../collections.js";
 import { decideLocalConfigGate, type SensitiveSnapshot } from "../trust.js";
 import { formatMetadataKeySummaries } from "../metadata-format.js";
-import { enableProductionMode } from "../store.js";
 import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
 import { checkRequestOrigin, resolveOriginGuard } from "./origin-guard.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../core/model-presets.js";
+import { enableProductionMode } from "../storage/schema.js";
 
 // =============================================================================
 // Types for structured content

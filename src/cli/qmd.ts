@@ -16,7 +16,6 @@ import { parseArgs } from "util";
 import type { HttpServerHandle } from "../mcp/server.js";
 import { realpathSync, statSync, existsSync, openSync, closeSync, mkdirSync } from "fs";
 import {
-  enableProductionMode,
   findSimilarFiles,
   clearAllEmbeddings,
   insertEmbedding,
@@ -110,6 +109,9 @@ import {
   resolve,
   handelize,
 } from "../core/paths.js";
+import {
+  enableProductionMode,
+} from "../storage/schema.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";

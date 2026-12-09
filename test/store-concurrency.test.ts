@@ -88,7 +88,7 @@ function expectSchemaIntact(dbPath: string): void {
 describe("concurrent store initialization", () => {
   test("FTS table create is serialized (IF NOT EXISTS + BEGIN IMMEDIATE)", () => {
     const ftsIndexSrc = readFileSync(join(projectRoot, "src", "storage", "fts-index.ts"), "utf8");
-    const storeSrc = readFileSync(join(projectRoot, "src", "store.ts"), "utf8");
+    const schemaSrc = readFileSync(join(projectRoot, "src", "storage", "schema.ts"), "utf8");
     const ddlIdx = ftsIndexSrc.indexOf("export function buildDocumentsFtsDdl(");
     const ensureIdx = ftsIndexSrc.indexOf("export function ensureDocumentsFtsSchema(");
     const endIdx = ftsIndexSrc.indexOf("export function getStoredFtsTokenizerSignature(", ensureIdx);
@@ -112,9 +112,11 @@ describe("concurrent store initialization", () => {
     expect(ensureBody).toContain("BEGIN IMMEDIATE");
     expect(ensureBody).toContain("createDocumentsFtsTable");
     // initializeDatabase must not autocommit-create the FTS table outside the lock.
-    const initStart = storeSrc.indexOf("function initializeDatabase(");
-    const initEnd = storeSrc.indexOf("function rowToNamedCollection(", initStart);
-    const initBody = storeSrc.slice(initStart, initEnd);
+    const initStart = schemaSrc.indexOf("function initializeDatabase(");
+    const initEnd = schemaSrc.indexOf("function isSqliteVecAvailable(", initStart);
+    expect(initStart).toBeGreaterThan(-1);
+    expect(initEnd).toBeGreaterThan(initStart);
+    const initBody = schemaSrc.slice(initStart, initEnd);
     expect(initBody).not.toMatch(/CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts/);
     expect(initBody).toContain("ensureDocumentsFtsSchema");
   });

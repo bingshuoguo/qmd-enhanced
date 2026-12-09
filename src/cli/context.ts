@@ -3,7 +3,7 @@
 import type { Database } from "../storage/db.js";
 import { mcpDaemonStateFiles } from "./mcp-pid.js";
 import { resolve as pathResolve } from "path";
-import { createStore, getDefaultDbPath, syncConfigToDb, invalidateConfigHash } from "../store.js";
+import { createStore, syncConfigToDb, invalidateConfigHash } from "../store.js";
 import { RemoteEmbedder } from "../runtime/remote-embed.js";
 import { JevReranker, isJevModel } from "../runtime/jev.js";
 import { setDefaultLlamaCpp, LlamaCpp } from "../runtime/llm.js";
@@ -11,6 +11,7 @@ import { loadConfig, updateConfig, withConfigLocked, type CollectionConfig } fro
 import { isConfigTrusted, localConfigIsFullyTrusted, sanitizeConfigForTrust } from "./config-trust.js";
 import { resolveModels, isRemoteEmbedModel } from "../core/model-presets.js";
 import { homedir, resolve } from "../core/paths.js";
+import { getDefaultDbPath } from "../storage/schema.js";
 
 // =============================================================================
 // Store/DB lifecycle (no legacy singletons in store.ts)
