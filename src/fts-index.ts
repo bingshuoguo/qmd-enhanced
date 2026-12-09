@@ -38,7 +38,7 @@ import {
   type TokenizeDictInput,
   type ZhDictSnapshot,
 } from "./cjk.js";
-import { parseMarkdownStructure } from "./markdown-structure.js";
+import { parseMarkdownStructure } from "./core/markdown.js";
 
 // =============================================================================
 // Constants & Feature Detection

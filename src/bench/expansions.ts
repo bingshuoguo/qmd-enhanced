@@ -25,7 +25,7 @@ import { validateBenchmarkRunName } from "./run-name.js";
 import {
   parseGeneratedExpansionLines,
   parseVhExpansionResponse,
-} from "../query-expansion-parser.js";
+} from "../core/expansion/parser.js";
 
 type ParsedGeneratedExpansion = Pick<
   BenchmarkExpansionRecord,

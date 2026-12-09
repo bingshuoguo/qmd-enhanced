@@ -29,7 +29,7 @@ import {
 } from "fs";
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { randomBytes } from "crypto";
-import { qmdHomedir } from "./paths.js";
+import { qmdHomedir } from "./core/paths.js";
 import { isBusyError, openDatabase } from "./db.js";
 import YAML from "yaml";
 import type { RemoteEmbedOptions } from "./remote-embed.js";

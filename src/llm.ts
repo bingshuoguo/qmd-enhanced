@@ -92,14 +92,14 @@ import { homedir } from "os";
 import { dirname, join } from "path";
 import { accessSync, constants, existsSync, mkdirSync, statSync, unlinkSync, readdirSync, readFileSync, writeFileSync, openSync, readSync, closeSync } from "fs";
 import { createRequire } from "node:module";
-import { parseVhExpansionResponse } from "./query-expansion-parser.js";
+import { parseVhExpansionResponse } from "./core/expansion/parser.js";
 import {
   VH_GRAMMAR,
   VH_MAX_TOKENS,
   VH_PROMPT_TEMPLATE,
   VH_SAMPLING,
   VH_SYSTEM_PROMPT,
-} from "./query-expansion-vh.js";
+} from "./core/expansion/vh.js";
 import { RemoteEmbedder, isRemoteEmbedModel, type RemoteEmbedOptions } from "./remote-embed.js";
 import { JevReranker, isJevModel, type JevRerankOptions } from "./jev.js";
 import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "./core/model-presets.js";

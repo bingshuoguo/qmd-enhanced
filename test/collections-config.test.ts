@@ -9,7 +9,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
-import { qmdHomedir } from "../src/paths.js";
+import { qmdHomedir } from "../src/core/paths.js";
 import { getConfigPath, loadConfig, setConfigIndexName } from "../src/collections.js";
 
 // Save/restore env vars around each test

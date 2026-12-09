@@ -10,8 +10,8 @@ import {
   type HybridQueryExplain,
   type ChunkStrategy,
 } from "../store.js";
-import type { DocumentMetadata } from "../metadata.js";
-import type { MetadataFilter } from "../metadata-filter.js";
+import type { DocumentMetadata } from "../core/metadata.js";
+import type { MetadataFilter } from "../core/metadata-filter.js";
 import { escapeCSV, type OutputFormat } from "./formatter.js";
 import { loadConfig } from "../collections.js";
 import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";

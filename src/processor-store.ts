@@ -3,7 +3,7 @@ import { resolve, relative, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 import type { Database } from "./db.js";
 import { syncDocumentMetadata } from "./metadata-store.js";
-import { METADATA_EXTRACTION_VERSION } from "./metadata.js";
+import { METADATA_EXTRACTION_VERSION } from "./core/metadata.js";
 import {
   insertContent, insertDocument, updateDocument, updateDocumentTitle, deactivateDocument,
   extractTitle, scanWriteBatch, cleanupOrphanedContent,

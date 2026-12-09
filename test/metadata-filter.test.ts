@@ -15,9 +15,9 @@ import {
   MetadataFilterError,
   METADATA_FILTER_LIMITS,
   type MetadataFilter,
-} from "../src/metadata-filter.js";
+} from "../src/core/metadata-filter.js";
 import { initializeMetadataSchema, replaceDocumentMetadata } from "../src/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 
 // =============================================================================
 // Validation

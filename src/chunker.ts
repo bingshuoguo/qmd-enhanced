@@ -23,7 +23,7 @@ import {
   parseMarkdownStructure,
   splitMarkdownAtomicUnits,
   type AtomicUnit,
-} from "./markdown-structure.js";
+} from "./core/markdown.js";
 import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "./core/text.js";
 
 // =============================================================================

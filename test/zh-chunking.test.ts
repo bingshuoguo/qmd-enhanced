@@ -8,7 +8,7 @@ import {
   formatChunkHeader,
   parseMarkdownStructure,
   splitMarkdownAtomicUnits,
-} from "../src/markdown-structure.js";
+} from "../src/core/markdown.js";
 import {
   chunkDocumentByTokensStructured,
   estimateCharsPerToken,

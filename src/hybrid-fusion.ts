@@ -26,7 +26,7 @@ import {
   type TokenizeDictInput,
 } from "./cjk.js";
 import { estimateCharsPerToken } from "./chunker.js";
-import { formatChunkHeader, parseMarkdownStructure } from "./markdown-structure.js";
+import { formatChunkHeader, parseMarkdownStructure } from "./core/markdown.js";
 import {
   containsCjk,
   hasIdentifierOrExactSignal,

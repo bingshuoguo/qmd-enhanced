@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseGeneratedExpansionLines } from "../src/query-expansion-parser.js";
+import { parseGeneratedExpansionLines } from "../src/core/expansion/parser.js";
 
 describe("generated expansion line parser", () => {
   test("keeps usable lines and reports bad lines independently", () => {

@@ -14,7 +14,7 @@ import {
   type MetadataFilter,
   type MetadataMatch,
   type MetadataPredicate,
-} from "../src/metadata-filter.js";
+} from "../src/core/metadata-filter.js";
 import type { ListMetadataOptions } from "../src/metadata-store.js";
 
 describe("MetadataPredicate", () => {

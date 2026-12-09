@@ -45,7 +45,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 import { getConfigDir } from "./collections.js";
 import { openDatabase } from "./db.js";
-import { qmdHomedir } from "./paths.js";
+import { qmdHomedir } from "./core/paths.js";
 import { copyCommandProcessorSpec, type CommandProcessorSpec } from "./processors.js";
 import { copyRemoteEmbedOptions, isRemoteEmbedModel, parseRemoteEmbedUri, type RemoteEmbedOptions } from "./remote-embed.js";
 import { copyJevRerankOptions, isJevModel, parseJevModel, type JevRerankOptions } from "./jev.js";

@@ -107,7 +107,7 @@ import { readFileSync, realpathSync, statSync, mkdirSync } from "node:fs";
 // Note: node:path resolve is not imported — we export our own cross-platform resolve()
 import fastGlob from "fast-glob";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { qmdHomedir } from "./paths.js";
+import { qmdHomedir } from "./core/paths.js";
 import {
   LlamaCpp,
   getDefaultLlamaCpp,
@@ -123,10 +123,10 @@ import type {
   CollectionConfig,
   ContextMap,
 } from "./collections.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./metadata.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./core/metadata.js";
 import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./processors.js";
 import { initializeProcessorSchema, requireProcessor, reindexProcessedFiles, removeProcessorState, renameProcessorState } from "./processor-store.js";
-import { compileMetadataFilter, type MetadataFilter } from "./metadata-filter.js";
+import { compileMetadataFilter, type MetadataFilter } from "./core/metadata-filter.js";
 import {
   initializeMetadataSchema,
   syncDocumentMetadata,

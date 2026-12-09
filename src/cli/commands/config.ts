@@ -26,7 +26,7 @@ import {
 } from "../../store.js";
 import { isRemoteEmbedModel, RemoteEmbedder } from "../../remote-embed.js";
 import { readBoundedRegularDictFile, resolveZhDictPath } from "../../cjk.js";
-import { qmdHomedir } from "../../paths.js";
+import { qmdHomedir } from "../../core/paths.js";
 import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import { c } from "../term.js";

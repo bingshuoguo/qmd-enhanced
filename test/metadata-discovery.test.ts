@@ -32,8 +32,8 @@ import {
   type MetadataKeySummary,
 } from "../src/metadata-store.js";
 import type { Database, SQLiteValue } from "../src/db.js";
-import { compileMetadataFilter, compileMetadataMatch, MetadataFilterError, type MetadataFilter, type MetadataMatch } from "../src/metadata-filter.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+import { compileMetadataFilter, compileMetadataMatch, MetadataFilterError, type MetadataFilter, type MetadataMatch } from "../src/core/metadata-filter.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 
 let testDir: string;
 let store: Store;

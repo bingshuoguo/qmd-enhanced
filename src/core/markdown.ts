@@ -14,7 +14,7 @@
 
 import YAML from "yaml";
 import { METADATA_LIMITS } from "./metadata.js";
-import { isSurrogateSplit } from "./core/text.js";
+import { isSurrogateSplit } from "./text.js";
 
 // =============================================================================
 // Public Types

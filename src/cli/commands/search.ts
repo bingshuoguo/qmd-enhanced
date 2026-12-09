@@ -18,7 +18,7 @@ import {
   parseMetadataMatch,
   type MetadataFilter,
   type MetadataMatch,
-} from "../../metadata-filter.js";
+} from "../../core/metadata-filter.js";
 import { withLLMSession } from "../../llm.js";
 import { getCollection as getCollectionFromYaml, getDefaultCollectionNames } from "../../collections.js";
 import { c, progress, formatMs } from "../term.js";

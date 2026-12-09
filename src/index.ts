@@ -92,7 +92,7 @@ import type {
   MetadataScalarArray,
   MetadataValue,
   MetadataValueType,
-} from "./metadata.js";
+} from "./core/metadata.js";
 import {
   parseMetadataFilter,
   parseMetadataMatch,
@@ -107,7 +107,7 @@ import {
   type MetadataMatch,
   type MetadataEntryCondition,
   type MetadataEntryField,
-} from "./metadata-filter.js";
+} from "./core/metadata-filter.js";
 import {
   listMetadata as storeListMetadata,
   MetadataBindingBudgetError,

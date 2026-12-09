@@ -24,7 +24,7 @@ import {
   countDocumentsPendingMetadata,
   getMetadataByFilepath,
 } from "../src/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 
 let testDir: string;
 let store: Store;
