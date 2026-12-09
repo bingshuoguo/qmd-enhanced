@@ -114,7 +114,6 @@ import {
   formatQueryForEmbedding,
   formatDocForEmbedding,
   withLLMSessionForLlm,
-  type RerankDocument,
   type ILLMSession,
 } from "./runtime/llm.js";
 import type {
@@ -153,6 +152,9 @@ import {
   type DocumentExcludedByIgnore,
 } from "./core/results.js";
 import { type RRFScoreTrace, type RRFContributionTrace, type HybridQueryExplain } from "./core/explain.js";
+import {
+  type RerankDocument,
+} from "./runtime/llm-types.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { handelize } from "./core/paths.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.

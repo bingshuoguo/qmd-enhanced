@@ -1,7 +1,7 @@
 /** Remote decision-model reranking (TypeSafe System One, custom /v1/decisions endpoints, OpenAI Decisions). */
 import { createHash } from "node:crypto";
-import type { RerankDocument, RerankResult } from "./llm.js";
 import { postModelJson } from "./remote-http.js";
+import { type RerankDocument, type RerankResult } from "./llm-types.js";
 
 export const JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 const INSTRUCTIONS = "Does the document contain information that answers or directly addresses the search query?";
