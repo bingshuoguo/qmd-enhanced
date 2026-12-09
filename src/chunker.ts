@@ -24,7 +24,7 @@ import {
   splitMarkdownAtomicUnits,
   type AtomicUnit,
 } from "./markdown-structure.js";
-import { cjkCharRatio } from "./core/text.js";
+import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "./core/text.js";
 
 // =============================================================================
 // Version Constants (encoded in local getEmbeddingFingerprint)
@@ -112,18 +112,7 @@ export function estimateCharsPerToken(text: string): number {
 // UTF-16 Surrogate Safety
 // =============================================================================
 
-function isSurrogateSplit(text: string, pos: number): boolean {
-  if (pos <= 0 || pos >= text.length) return false;
-  const hi = text.charCodeAt(pos - 1);
-  const lo = text.charCodeAt(pos);
-  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff;
-}
 
-function snapOffSurrogateBoundary(text: string, pos: number, floor: number): number {
-  if (!isSurrogateSplit(text, pos)) return pos;
-  const retreat = pos - 1;
-  return retreat > floor ? retreat : Math.min(text.length, pos + 1);
-}
 
 function advanceOneCodePoint(text: string, pos: number): number {
   if (pos >= text.length) return text.length;

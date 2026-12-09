@@ -140,6 +140,7 @@ import { DEFAULT_EMBED_MODEL_URI, DEFAULT_RERANK_MODEL_URI, DEFAULT_GENERATE_MOD
 import {
   containsCjk,
   normalizeFullwidthAlnum,
+  snapOffSurrogateBoundary,
 } from "./core/text.js";
 
 // =============================================================================
@@ -476,41 +477,6 @@ export function mergeBreakPoints(a: BreakPoint[], b: BreakPoint[]): BreakPoint[]
   return Array.from(seen.values()).sort((a, b) => a.pos - b.pos);
 }
 
-/**
- * True if `pos` sits between a UTF-16 high surrogate (at pos-1) and a low
- * surrogate (at pos) — i.e. slicing at `pos` would split an astral-plane
- * character (emoji, etc.) into two unpaired surrogates.
- */
-function isSurrogatePairBoundary(content: string, pos: number): boolean {
-  if (pos <= 0 || pos >= content.length) return false;
-  const high = content.charCodeAt(pos - 1);
-  const low = content.charCodeAt(pos);
-  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
-}
-
-/**
- * Nudges `pos` off a surrogate-pair boundary so a slice ending or starting
- * at `pos` never contains an unpaired surrogate. Prefers retreating by one
- * code unit (excludes the pair from this slice, deferring it to the next
- * chunk); when that would violate forward progress (`pos - 1 <= floor`,
- * the caller-supplied lower bound, e.g. the previous chunk's start),
- * advances by one code unit instead (includes the whole pair in this
- * slice, slightly exceeding the caller's target width).
- *
- * Advancing is always safe: `isSurrogatePairBoundary` only returns true
- * for `pos < content.length`, so `pos + 1 <= content.length`; and every
- * call site already guarantees `pos > floor` before calling this function,
- * so `pos + 1 > floor` too. This means a surrogate pair is never split —
- * unlike a plain "give up and leave pos unchanged" fallback, which would
- * let recursive re-chunking (e.g. chunkDocumentByTokens shrinking maxChars
- * toward 1 for astral-dense content) reproduce the exact bug this exists
- * to prevent.
- */
-function adjustSurrogateBoundary(content: string, pos: number, floor: number): number {
-  if (!isSurrogatePairBoundary(content, pos)) return pos;
-  const retreat = pos - 1;
-  return retreat > floor ? retreat : pos + 1;
-}
 
 /**
  * Core chunk algorithm that operates on precomputed break points and code fences.
@@ -556,7 +522,7 @@ export function chunkDocumentWithBreakPoints(
     // Never slice through the middle of a surrogate pair (e.g. an emoji) —
     // an unpaired surrogate in the chunk text breaks JSON serialization for
     // remote embedding APIs.
-    endPos = adjustSurrogateBoundary(content, endPos, charPos);
+    endPos = snapOffSurrogateBoundary(content, endPos, charPos);
 
     chunks.push({ text: content.slice(charPos, endPos), pos: charPos });
 
@@ -568,7 +534,7 @@ export function chunkDocumentWithBreakPoints(
     if (charPos <= lastChunkPos) {
       charPos = endPos;
     }
-    charPos = adjustSurrogateBoundary(content, charPos, lastChunkPos);
+    charPos = snapOffSurrogateBoundary(content, charPos, lastChunkPos);
   }
 
   return chunks;

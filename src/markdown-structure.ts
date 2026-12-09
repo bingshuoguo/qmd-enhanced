@@ -14,6 +14,7 @@
 
 import YAML from "yaml";
 import { METADATA_LIMITS } from "./metadata.js";
+import { isSurrogateSplit } from "./core/text.js";
 
 // =============================================================================
 // Public Types
@@ -493,12 +494,6 @@ const COMMA_SPLIT_RE = /[，,、]+/g;
 const MAX_SINGLE_SENTENCE_CHARS = 600;
 const FALLBACK_SLICE_CHARS = 120;
 
-function isSurrogateSplit(text: string, pos: number): boolean {
-  if (pos <= 0 || pos >= text.length) return false;
-  const hi = text.charCodeAt(pos - 1);
-  const lo = text.charCodeAt(pos);
-  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff;
-}
 
 function splitLongSpanByCommaOrChars(
   text: string,
