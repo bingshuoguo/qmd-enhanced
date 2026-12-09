@@ -15,6 +15,7 @@
 import YAML from "yaml";
 import { METADATA_LIMITS } from "./metadata.js";
 import { isSurrogateSplit } from "./text.js";
+import { readFrontmatterBlock } from "./frontmatter.js";
 
 // =============================================================================
 // Public Types
@@ -149,17 +150,9 @@ function parseLeadingFrontmatter(content: string, filepath?: string): MarkdownFr
   };
   if (!content || !isMarkdownLikePath(filepath)) return empty;
 
-  const bomOffset = content.charCodeAt(0) === 0xfeff ? 1 : 0;
-  const sliced = bomOffset > 0 ? content.slice(bomOffset) : content;
-  const openMatch = sliced.match(/^---[ \t]*\r?\n/);
-  if (!openMatch) return empty;
-
-  const yamlStart = openMatch[0].length;
-  const closeMatch = sliced.slice(yamlStart).match(/^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m);
-  if (!closeMatch || closeMatch.index === undefined) return empty;
-
-  const rawYaml = sliced.slice(yamlStart, yamlStart + closeMatch.index);
-  const bodyStartOffset = bomOffset + yamlStart + closeMatch.index + closeMatch[0].length;
+  const block = readFrontmatterBlock(content);
+  if (!block) return empty;
+  const { yaml: rawYaml, bodyStartOffset } = block;
 
   if (Buffer.byteLength(rawYaml, "utf-8") > METADATA_LIMITS.maxFrontmatterBytes) {
     return { ...empty, bodyStartOffset, raw: rawYaml };

@@ -21,6 +21,7 @@
  */
 
 import YAML from "yaml";
+import { readFrontmatterBlock } from "./frontmatter.js";
 
 // =============================================================================
 // Public types
@@ -101,7 +102,7 @@ export function extractDocumentMetadata(content: string, path: string): Metadata
 
   if (!hasFrontmatterFileExtension(path)) return success({});
 
-  const frontmatterYaml = getFrontmatterYaml(content);
+  const frontmatterYaml = readFrontmatterBlock(content)?.yaml ?? null;
   if (frontmatterYaml === null) return success({});
 
   if (Buffer.byteLength(frontmatterYaml, "utf-8") > METADATA_LIMITS.maxFrontmatterBytes) {
@@ -140,25 +141,6 @@ function hasFrontmatterFileExtension(path: string): boolean {
   const dotIndex = path.lastIndexOf(".");
   if (dotIndex < 0) return false;
   return FRONTMATTER_FILE_EXTENSIONS.has(path.slice(dotIndex).toLowerCase());
-}
-
-/**
- * Slice the YAML between a leading `---` line and a closing `---` or `...`
- * line. Tolerates a UTF-8 BOM and CRLF line endings. Returns null when the
- * document has no complete leading frontmatter block.
- */
-function getFrontmatterYaml(content: string): string | null {
-  const body = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
-
-  const openMatch = body.match(/^---[ \t]*\r?\n/);
-  if (!openMatch) return null;
-
-  const yamlStart = openMatch[0].length;
-  const closePattern = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m;
-  const closeMatch = body.slice(yamlStart).match(closePattern);
-  if (!closeMatch || closeMatch.index === undefined) return null;
-
-  return body.slice(yamlStart, yamlStart + closeMatch.index);
 }
 
 // =============================================================================
