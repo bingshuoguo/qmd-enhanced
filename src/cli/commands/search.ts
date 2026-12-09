@@ -1,13 +1,6 @@
 // `qmd search`, `qmd vsearch`, `qmd query`, structured queries, and metadata filter parsing.
 
 import type { Database } from "../../storage/db.js";
-import { countDocumentsPendingMetadata } from "../../storage/metadata-store.js";
-import {
-  parseMetadataFilter,
-  parseMetadataMatch,
-  type MetadataFilter,
-  type MetadataMatch,
-} from "../../core/metadata-filter.js";
 import { withLLMSession } from "../../runtime/llm.js";
 import { getCollection as getCollectionFromYaml, getDefaultCollectionNames } from "../../config/collections.js";
 import { c, progress, formatMs } from "../term.js";
@@ -31,6 +24,7 @@ import {
   structuredSearch,
 } from "../../retrieval/hybrid.js";
 import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL } from "../../core/model-presets.js";
+import { warnPendingMetadata, collectionSearchFilter } from "../filters.js";
 
 // Check index health and print warnings/tips
 function checkIndexHealth(db: Database, model: string = resolveEmbedModelForCli()): void {
@@ -116,12 +110,6 @@ export function resolveCollectionFilter(raw: string | string[] | undefined, useD
   return validated;
 }
 
-// Pass 0/1/N collection names through to store search (search each, then merge).
-export function collectionSearchFilter(names: string[]): string | string[] | undefined {
-  if (names.length === 0) return undefined;
-  if (names.length === 1) return names[0];
-  return names;
-}
 
 /**
  * Parse structured search query syntax.
@@ -213,60 +201,7 @@ export function parseStructuredQuery(query: string): ParsedStructuredQuery | nul
   return typed.length > 0 ? { searches: typed, intent } : null;
 }
 
-// Parse and validate a --filter JSON string; exits with an actionable
-// message on malformed JSON or an invalid filter AST.
-export function parseCliMetadataFilter(rawFilter: unknown): MetadataFilter | undefined {
-  return parseCliPredicateFlag(rawFilter, {
-    flag: "--filter",
-    example: `{"field":"status","operator":"eq","value":"published"}`,
-    parse: parseMetadataFilter,
-  });
-}
 
-// Same grammar as --filter, evaluated against metadata entries for discovery.
-export function parseCliMetadataMatch(rawMatch: unknown): MetadataMatch | undefined {
-  return parseCliPredicateFlag(rawMatch, {
-    flag: "--match",
-    example: `{"field":"key","operator":"eq","value":"topics"}`,
-    parse: parseMetadataMatch,
-  });
-}
-
-interface CliPredicateFlag<Predicate> {
-  flag: string;
-  example: string;
-  parse: (input: unknown) => Predicate;
-}
-
-// Parse a JSON predicate flag with the parser for its record type.
-function parseCliPredicateFlag<Predicate>(raw: unknown, predicateFlag: CliPredicateFlag<Predicate>): Predicate | undefined {
-  if (raw === undefined) return undefined;
-
-  let astJson: unknown;
-  try {
-    astJson = JSON.parse(String(raw));
-  } catch (err) {
-    console.error(`Invalid ${predicateFlag.flag} JSON: ${err instanceof Error ? err.message : String(err)}`);
-    console.error(`Example: ${predicateFlag.flag} '${predicateFlag.example}'`);
-    process.exit(1);
-  }
-
-  try {
-    return predicateFlag.parse(astJson);
-  } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  }
-}
-
-// Filtered search and discovery exclude documents without current metadata
-// extraction; tell the user when that makes results incomplete, scoped to
-// the collections the command reads.
-export function warnPendingMetadata(db: Database, collectionNames: string[]): void {
-  const pendingMetadata = countDocumentsPendingMetadata(db, collectionNames.length > 0 ? collectionNames : undefined);
-  if (pendingMetadata === 0) return;
-  process.stderr.write(`${c.yellow}Warning: ${pendingMetadata} document(s) lack current metadata extraction and are excluded from filtered results. Run 'qmde update'.${c.reset}\n`);
-}
 
 export function search(query: string, opts: OutputOptions): void {
   const db = getDb();

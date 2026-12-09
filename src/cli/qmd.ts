@@ -58,7 +58,6 @@ import { showStatus, showDoctor } from "./commands/doctor.js";
 import { runConfigCommand } from "./commands/config.js";
 import {
   resolveCollectionFilter,
-  parseCliMetadataFilter,
   search,
   vectorSearch,
   querySearch,
@@ -104,19 +103,10 @@ import {
   findActiveDocument,
 } from "../storage/documents.js";
 import {
-  getCacheKey,
-  getCachedResult,
-  setCachedResult,
-} from "../storage/cache.js";
-import {
   previewCleanup,
   runCleanup,
   type VectorTableLayout,
 } from "../storage/maintenance.js";
-import {
-  getCollectionsWithoutContext,
-  getTopLevelPathsWithoutContext,
-} from "../storage/contexts.js";
 import {
   getStatus,
 } from "../storage/health.js";
@@ -130,6 +120,18 @@ import {
   findSimilarFiles,
   DEFAULT_MULTI_GET_MAX_BYTES,
 } from "../retrieval/lookup.js";
+import {
+  parseCliMetadataFilter,
+} from "./filters.js";
+import {
+  getCacheKey,
+  getCachedResult,
+  setCachedResult,
+} from "../storage/cache.js";
+import {
+  getCollectionsWithoutContext,
+  getTopLevelPathsWithoutContext,
+} from "../storage/contexts.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";

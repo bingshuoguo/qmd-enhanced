@@ -113,3 +113,14 @@ function shortPath(dirpath: string): string {
   }
   return dirpath;
 }
+
+export function formatCount(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+export function shortModelName(model: string): string {
+  if (model.startsWith("hf:")) {
+    return model.split("/").pop() || model;
+  }
+  return model.length > 56 ? `${model.slice(0, 53)}...` : model;
+}

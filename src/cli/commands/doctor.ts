@@ -14,7 +14,6 @@ import {
   inspectGgufFile,
   isDarwinMetalMitigationActive,
 } from "../../runtime/llm.js";
-import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import {
   getCollection as getCollectionFromYaml,
@@ -24,7 +23,7 @@ import {
   type CollectionConfig,
   type ModelsConfig,
 } from "../../config/collections.js";
-import { c, formatTimeAgo, formatBytes } from "../term.js";
+import { c, formatTimeAgo, formatBytes, formatCount, shortModelName } from "../term.js";
 import {
   getStore,
   getDb,
@@ -74,6 +73,7 @@ import {
 } from "../../indexing/embed.js";
 import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../../core/model-presets.js";
 import { inspectDocumentsFtsSchema } from "../../storage/fts-index.js";
+import { formatChinesePresetHint, shouldSuggestChinesePreset } from "../zh-preset-hint.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;
@@ -334,16 +334,6 @@ function doctorCheck(label: string, ok: boolean, details: string): void {
   console.log(`${mark} ${label}: ${details}`);
 }
 
-export function formatCount(n: number): string {
-  return n.toLocaleString("en-US");
-}
-
-export function shortModelName(model: string): string {
-  if (model.startsWith("hf:")) {
-    return model.split("/").pop() || model;
-  }
-  return model.length > 56 ? `${model.slice(0, 53)}...` : model;
-}
 
 function normalizedDoctorNextSteps(steps: string[]): string[] {
   const unique = Array.from(new Set(steps));

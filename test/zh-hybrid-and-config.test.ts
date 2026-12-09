@@ -36,7 +36,6 @@ import {
   configSetLang,
   configSetZhDict,
   configUnsetZhDict,
-  shouldSuggestChinesePreset,
 } from "../src/cli/commands/config.js";
 import { initLocalIndex } from "../src/cli/commands/collections.js";
 import { closeDb, ensureModelsConfiguredForCli, getStore, setStoreDbPathOverride } from "../src/cli/context.js";
@@ -58,6 +57,9 @@ import { chunkDocument } from "../src/indexing/chunker-legacy.js";
 import { executeHybridRetrieval, structuredSearch } from "../src/retrieval/hybrid.js";
 import { insertContent, insertDocument } from "../src/storage/documents.js";
 import { type SearchResult } from "../src/core/results.js";
+import {
+  shouldSuggestChinesePreset,
+} from "../src/cli/zh-preset-hint.js";
 
 describe("src/hybrid-fusion.ts — expansion policy, Convex fusion & Step 5 chunk selection", () => {
   test("skips built-in English expansion for CJK queries, keeps English & custom models", () => {

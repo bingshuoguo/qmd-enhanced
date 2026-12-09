@@ -121,3 +121,18 @@ export function getEmbeddingFingerprintGroups(
 export function escapeLikePattern(value: string): string {
   return value.replace(/#/g, "##").replace(/%/g, "#%").replace(/_/g, "#_");
 }
+
+/**
+ * Title and first 512 characters of the first 50 active documents (by id).
+ * Used by the CLI to suggest the Chinese language preset.
+ */
+export function sampleActiveDocumentText(db: Database): { title: string; sample: string }[] {
+  return db.prepare(`
+      SELECT d.title AS title, SUBSTR(content.doc, 1, 512) AS sample
+      FROM documents d
+      JOIN content ON content.hash = d.hash
+      WHERE d.active = 1
+      ORDER BY d.id
+      LIMIT 50
+    `).all() as { title: string; sample: string }[];
+}

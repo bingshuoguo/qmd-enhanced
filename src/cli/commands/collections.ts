@@ -42,13 +42,6 @@ import {
   ensureModelsConfiguredForCli,
   setStoreDbPathOverride,
 } from "../context.js";
-import {
-  collectionSearchFilter,
-  parseCliMetadataFilter,
-  parseCliMetadataMatch,
-  warnPendingMetadata,
-} from "./search.js";
-import { indexFiles } from "./indexing.js";
 import { resolveModels, parseLanguagePreset, defaultEmbedModelForLang, type LanguagePreset } from "../../core/model-presets.js";
 import {
   getPwd,
@@ -69,6 +62,13 @@ import {
   invalidateConfigHash,
 } from "../../storage/collections.js";
 import { DEFAULT_GLOB } from "../../core/paths.js";
+import {
+  collectionSearchFilter,
+  parseCliMetadataFilter,
+  parseCliMetadataMatch,
+  warnPendingMetadata,
+} from "../filters.js";
+import { indexFiles } from "../index-runner.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {

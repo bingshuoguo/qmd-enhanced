@@ -21,7 +21,6 @@ import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import { c } from "../term.js";
 import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels, type LanguagePreset, isRemoteEmbedModel } from "../../core/model-presets.js";
-import { containsHan } from "../../core/text.js";
 import {
   CHUNKER_VERSION,
   CHUNK_HEADER_VERSION,
@@ -36,7 +35,6 @@ import {
 import {
   getHashesNeedingEmbedding,
 } from "../../storage/health.js";
-import { DEFAULT_EMBED_MODEL } from "../../core/model-presets.js";
 import { inspectDocumentsFtsSchema } from "../../storage/fts-index.js";
 
 function expandHomePath(raw: string): string {
@@ -53,45 +51,6 @@ function formatModelWithAlias(uri: string): string {
   return alias ? `${alias} (${uri})` : uri;
 }
 
-/**
- * Sample active documents in `db` to check if >= 30% contain Chinese text
- * while the user has not explicitly configured `lang` and is still on the
- * lightweight English default embedding model.
- */
-export function shouldSuggestChinesePreset(
-  db: Database,
-  config: CollectionConfig | undefined,
-  activeEmbedModel: string,
-): boolean {
-  if (config?.lang !== undefined) return false;
-  if (normalizeEmbedModelAlias(activeEmbedModel) !== DEFAULT_EMBED_MODEL) return false;
-
-  try {
-    const rows = db.prepare(`
-      SELECT d.title AS title, SUBSTR(content.doc, 1, 512) AS sample
-      FROM documents d
-      JOIN content ON content.hash = d.hash
-      WHERE d.active = 1
-      ORDER BY d.id
-      LIMIT 50
-    `).all() as { title: string; sample: string }[];
-    if (rows.length === 0) return false;
-    let zhDocs = 0;
-    for (const row of rows) {
-      if (containsHan(row.title) || containsHan(row.sample)) {
-        zhDocs++;
-      }
-    }
-    return (zhDocs / rows.length) >= 0.3;
-  } catch {
-    return false;
-  }
-}
-
-export function formatChinesePresetHint(): string {
-  return `Detected Chinese documents while using the lightweight default embedding model (gemma-300m). ` +
-    `Run 'qmde config set lang zh' (or 'multi' for bilingual repos) to switch to Qwen3-Embedding-0.6B.`;
-}
 
 function printConfigUsage(): void {
   console.log("Usage:");
