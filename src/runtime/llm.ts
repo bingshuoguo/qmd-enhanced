@@ -100,10 +100,12 @@ import {
   VH_SAMPLING,
   VH_SYSTEM_PROMPT,
 } from "../core/expansion/vh.js";
-import { RemoteEmbedder, isRemoteEmbedModel, type RemoteEmbedOptions } from "./remote-embed.js";
+import { RemoteEmbedder, type RemoteEmbedOptions } from "./remote-embed.js";
 import { JevReranker, isJevModel, type JevRerankOptions } from "./jev.js";
-import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../core/model-presets.js";
+import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel, isRemoteEmbedModel } from "../core/model-presets.js";
 import { type RerankDocument, type RerankResult, type RerankDocumentResult } from "./llm-types.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { isQwen3EmbeddingModel, formatQueryForEmbedding, formatDocForEmbedding } from "../core/embedding-contract.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { type RerankDocumentResult, type RerankResult, type RerankDocument } from "./llm-types.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
@@ -113,42 +115,6 @@ export { LFM2_GENERATE_MODEL, LFM2_INSTRUCT_MODEL, DEFAULT_EMBED_MODEL_URI, QWEN
 // Embedding Formatting Functions
 // =============================================================================
 
-/**
- * Detect if a model URI uses the Qwen3-Embedding format.
- * Qwen3-Embedding uses a different prompting style than nomic/embeddinggemma.
- */
-export function isQwen3EmbeddingModel(modelUri: string): boolean {
-  return /qwen.*embed/i.test(modelUri) || /embed.*qwen/i.test(modelUri);
-}
-
-/**
- * Format a query for embedding.
- * Uses nomic-style task prefix format for embeddinggemma (default).
- * Uses Qwen3-Embedding instruct format when a Qwen embedding model is active.
- */
-export function formatQueryForEmbedding(query: string, modelUri?: string): string {
-  const uri = modelUri ?? resolveEmbedModel();
-  if (uri.startsWith("remote-openai:") || isRemoteEmbedModel(uri)) return query;
-  if (isQwen3EmbeddingModel(uri)) {
-    return `Instruct: Retrieve relevant documents for the given query\nQuery: ${query}`;
-  }
-  return `task: search result | query: ${query}`;
-}
-
-/**
- * Format a document for embedding.
- * Uses nomic-style format with title and text fields (default).
- * Qwen3-Embedding encodes documents as raw text without special prefixes.
- */
-export function formatDocForEmbedding(text: string, title?: string, modelUri?: string): string {
-  const uri = modelUri ?? resolveEmbedModel();
-  if (uri.startsWith("remote-openai:") || isRemoteEmbedModel(uri)) return title ? `${title}\n${text}` : text;
-  if (isQwen3EmbeddingModel(uri)) {
-    // Qwen3-Embedding: documents are raw text, no task prefix
-    return title ? `${title}\n${text}` : text;
-  }
-  return `title: ${title || "none"} | text: ${text}`;
-}
 
 // =============================================================================
 // Build Writability Check

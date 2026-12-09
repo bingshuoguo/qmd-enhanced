@@ -9,8 +9,6 @@ import {
   getHashesNeedingEmbedding,
   getEmbeddingVectorSamples,
   extractTitle,
-  formatDocForEmbedding,
-  getEmbeddingFingerprint,
   chunkDocumentByTokens,
   countOrphanedVectors,
   countActiveDocuments,
@@ -22,14 +20,11 @@ import {
   DEFAULT_EMBED_MODEL,
   DEFAULT_RERANK_MODEL,
   DEFAULT_QUERY_MODEL,
-  CHUNKER_VERSION,
-  CHUNK_HEADER_VERSION,
   inspectDocumentsFtsSchema,
   maybeAdoptLegacyEmbeddingFingerprint,
 } from "../../store.js";
 import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../storage/metadata-store.js";
 import { hasVectorIndex, storedEmbedding } from "../../storage/vec-layout.js";
-import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
 import { isJevModel } from "../../runtime/jev.js";
 import {
   getDefaultLlamaCpp,
@@ -59,10 +54,16 @@ import {
   resolveModelsForCli,
 } from "../context.js";
 import { readPackageJson } from "../help.js";
-import { getEmbedModelDisplayAlias } from "../../core/model-presets.js";
+import { getEmbedModelDisplayAlias, isRemoteEmbedModel } from "../../core/model-presets.js";
 import {
   homedir,
 } from "../../core/paths.js";
+import {
+  formatDocForEmbedding,
+  getEmbeddingFingerprint,
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+} from "../../core/embedding-contract.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;

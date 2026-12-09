@@ -15,23 +15,25 @@ import {
   type CollectionConfig,
 } from "../../collections.js";
 import {
-  CHUNKER_VERSION,
-  CHUNK_HEADER_VERSION,
   DEFAULT_EMBED_MODEL,
   countContentVectors,
-  getEmbeddingFingerprint,
   getHashesNeedingEmbedding,
   inspectDocumentsFtsSchema,
   syncConfigToDb,
 } from "../../store.js";
-import { isRemoteEmbedModel, RemoteEmbedder } from "../../runtime/remote-embed.js";
+import { RemoteEmbedder } from "../../runtime/remote-embed.js";
 import { readBoundedRegularDictFile, resolveZhDictPath } from "../../core/zh-tokenizer.js";
 import { qmdHomedir } from "../../core/paths.js";
 import { closeDb, getDb } from "../context.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import { c } from "../term.js";
-import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels, type LanguagePreset } from "../../core/model-presets.js";
+import { defaultEmbedModelForLang, getEmbedModelDisplayAlias, normalizeEmbedModelAlias, parseLanguagePreset, resolveModels, type LanguagePreset, isRemoteEmbedModel } from "../../core/model-presets.js";
 import { containsHan } from "../../core/text.js";
+import {
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+  getEmbeddingFingerprint,
+} from "../../core/embedding-contract.js";
 
 function expandHomePath(raw: string): string {
   const trimmed = raw.trim();

@@ -85,8 +85,6 @@ import {
   type FtsSearchMeta,
 } from "./fts-query.js";
 import {
-  CHUNKER_VERSION,
-  CHUNK_HEADER_VERSION,
   chunkDocumentByTokensStructured,
   estimateCharsPerToken,
   type TokenChunk,
@@ -111,8 +109,6 @@ import { resolve, homedir, parseVirtualPath, isPathInsideDir, buildVirtualPath, 
 import {
   LlamaCpp,
   getDefaultLlamaCpp,
-  formatQueryForEmbedding,
-  formatDocForEmbedding,
   withLLMSessionForLlm,
   type ILLMSession,
 } from "./runtime/llm.js";
@@ -156,6 +152,21 @@ import {
   type RerankDocument,
 } from "./runtime/llm-types.js";
 import { initializeProcessorSchema, removeProcessorState, renameProcessorState } from "./storage/processor-state.js";
+import {
+  CHUNK_SIZE_CHARS,
+  CHUNK_OVERLAP_CHARS,
+  CHUNK_WINDOW_CHARS,
+  getEmbeddingFingerprint,
+  CHUNK_SIZE_TOKENS,
+  CHUNK_OVERLAP_TOKENS,
+  CHUNK_WINDOW_TOKENS,
+  formatQueryForEmbedding,
+  formatDocForEmbedding,
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+} from "./core/embedding-contract.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { CHUNK_SIZE_TOKENS, CHUNK_OVERLAP_TOKENS, CHUNK_SIZE_CHARS, CHUNK_OVERLAP_CHARS, CHUNK_WINDOW_TOKENS, CHUNK_WINDOW_CHARS, getEmbeddingFingerprint } from "./core/embedding-contract.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
 export { handelize } from "./core/paths.js";
 // Transitional re-export (spec 2026-12-09 D1); removed in B7.
@@ -239,39 +250,15 @@ export const DEFAULT_EMBED_MAX_DOCS_PER_BATCH = 64;
 export const DEFAULT_EMBED_MAX_BATCH_BYTES = 64 * 1024 * 1024; // 64MB
 export const DEFAULT_EMBED_MAX_DURATION_MS = 30 * 60 * 1000; // 30 minutes; see EmbedOptions.maxDurationMs
 
-const EMBED_FINGERPRINT_PROBE_QUERY = "__qmd_embedding_query_probe__";
-const EMBED_FINGERPRINT_PROBE_TITLE = "__qmd_embedding_title_probe__";
-const EMBED_FINGERPRINT_PROBE_DOC = "__qmd_embedding_document_probe__";
 
-// Chunking: 900 tokens per chunk with 15% overlap
-// Increased from 800 to accommodate smart chunking finding natural break points
-export const CHUNK_SIZE_TOKENS = 900;
-export const CHUNK_OVERLAP_TOKENS = Math.floor(CHUNK_SIZE_TOKENS * 0.15);  // 135 tokens (15% overlap)
-// Fallback char-based approximation for sync chunking (~4 chars per token)
-export const CHUNK_SIZE_CHARS = CHUNK_SIZE_TOKENS * 4;  // 3600 chars
-export const CHUNK_OVERLAP_CHARS = CHUNK_OVERLAP_TOKENS * 4;  // 540 chars
-// Search window for finding optimal break points (in tokens, ~200 tokens)
-export const CHUNK_WINDOW_TOKENS = 200;
-export const CHUNK_WINDOW_CHARS = CHUNK_WINDOW_TOKENS * 4;  // 800 chars
+  // 135 tokens (15% overlap)
+  // 3600 chars
+  // 540 chars
+
+  // 800 chars
 
 export { CHUNKER_VERSION, CHUNK_HEADER_VERSION, estimateCharsPerToken, type TokenChunk };
 
-export function getEmbeddingFingerprint(model: string = DEFAULT_EMBED_MODEL): string {
-  const isRemote = model.startsWith("remote-openai:");
-  const parts = [
-    `model:${model}`,
-    `query:${formatQueryForEmbedding(EMBED_FINGERPRINT_PROBE_QUERY, model)}`,
-    `doc:${formatDocForEmbedding(EMBED_FINGERPRINT_PROBE_DOC, EMBED_FINGERPRINT_PROBE_TITLE, model)}`,
-    `chunk_tokens:${CHUNK_SIZE_TOKENS}`,
-    `chunk_overlap_tokens:${CHUNK_OVERLAP_TOKENS}`,
-  ];
-  if (!isRemote) {
-    parts.push(`chunker_v:${CHUNKER_VERSION}`);
-    parts.push(`chunk_header_v:${CHUNK_HEADER_VERSION}`);
-  }
-  const digest = createHash("sha256").update(parts.join("\n")).digest("hex");
-  return isRemote ? digest : digest.slice(0, 6);
-}
 
 /**
  * Get the LlamaCpp instance for a store — prefers the store's own instance,

@@ -25,13 +25,13 @@ import {
   type AtomicUnit,
 } from "./core/markdown.js";
 import { cjkCharRatio, isSurrogateSplit, snapOffSurrogateBoundary } from "./core/text.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { CHUNKER_VERSION, CHUNK_HEADER_VERSION } from "./core/embedding-contract.js";
 
 // =============================================================================
 // Version Constants (encoded in local getEmbeddingFingerprint)
 // =============================================================================
 
-export const CHUNKER_VERSION = "2";
-export const CHUNK_HEADER_VERSION = "2";
 
 export const MAX_HEADER_TOKENS = 80;
 export const TOKEN_PACK_SAFETY_MARGIN = 24;

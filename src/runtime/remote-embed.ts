@@ -1,6 +1,9 @@
 /** OpenAI-compatible embeddings selected explicitly by an http[s] API-base#model URI. */
 import { createHash } from "node:crypto";
 import { postModelJson } from "./remote-http.js";
+import { isRemoteEmbedModel } from "../core/model-presets.js";
+// Transitional re-export (spec 2026-12-09 D1); removed in B7.
+export { isRemoteEmbedModel } from "../core/model-presets.js";
 
 export type RemoteEmbedOptions = {
   dimensions?: number;
@@ -9,9 +12,6 @@ export type RemoteEmbedOptions = {
   apiKeyEnv?: string;
 };
 
-export function isRemoteEmbedModel(uri: string): boolean {
-  return /^https?:/i.test(uri);
-}
 
 export function copyRemoteEmbedOptions(options: RemoteEmbedOptions): Readonly<RemoteEmbedOptions> {
   if (!options || typeof options !== "object" || Array.isArray(options)

@@ -115,3 +115,7 @@ export function resolveModels(
     rerank: resolveRerankModel(config, options),
   };
 }
+
+export function isRemoteEmbedModel(uri: string): boolean {
+  return /^https?:/i.test(uri);
+}

@@ -34,7 +34,6 @@ import {
   DEFAULT_MULTI_GET_MAX_BYTES,
   type ReindexResult,
 } from "../store.js";
-import { isRemoteEmbedModel } from "../runtime/remote-embed.js";
 import { isJevModel } from "../runtime/jev.js";
 import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../runtime/llm.js";
 import {
@@ -104,7 +103,7 @@ import {
   collectionMetadata,
   parseCliMetadataOptions,
 } from "./commands/collections.js";
-import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../core/model-presets.js";
+import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel, isRemoteEmbedModel } from "../core/model-presets.js";
 import {
   getPwd,
   getRealPath,

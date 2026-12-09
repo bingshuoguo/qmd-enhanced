@@ -34,7 +34,6 @@ import {
   type ChunkStrategy,
 } from "../../store.js";
 import { syncDocumentMetadata } from "../../storage/metadata-store.js";
-import { isRemoteEmbedModel } from "../../runtime/remote-embed.js";
 import { getCollection as getCollectionFromYaml, getConfigPath, loadConfig } from "../../collections.js";
 import { isCollectionPathInsideProject, isLocalConfigPath } from "../../trust.js";
 import { c, cursor, isTTY, progress, formatETA, formatBytes, renderProgressBar } from "../term.js";
@@ -49,6 +48,7 @@ import {
   resolve,
 } from "../../core/paths.js";
 import { hasProcessorMode } from "../../storage/processor-state.js";
+import { isRemoteEmbedModel } from "../../core/model-presets.js";
 
 export async function updateCollections(): Promise<void> {
   // Prompt before opening the store so an approval is visible to getStore (#889).
