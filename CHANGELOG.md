@@ -74,6 +74,8 @@ complete `2.9.0` notes.
 - Stop a command processor's child process when the caller's signal aborts.
   The abort handler was never registered, so the child ran until its own
   timeout.
+- `npm run build` clears `dist/` first. Compiled files of moved or deleted
+  sources stayed in `dist/` and were shipped by `npm pack`.
 
 ## [0.1.0] - 2026-12-06
 

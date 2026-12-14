@@ -159,7 +159,7 @@ All tests live in `test/`. Run everything:
 
 ```sh
 npx vitest run --reporter=verbose test/
-bun test --preload ./src/test-preload.ts test/
+bun test --preload ./src/test-preload.ts ./test/
 ```
 
 ### Temporary test policy

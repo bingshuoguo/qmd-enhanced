@@ -26,7 +26,7 @@ jobs:
       - name: Verify lockfile is up-to-date
         run: bun install --frozen-lockfile
 
-      - run: bun test --timeout 60000 --preload ./src/test-preload.ts test/
+      - run: bun test --timeout 60000 --preload ./src/test-preload.ts ./test/
         env:
           CI: true
           LD_LIBRARY_PATH: /usr/lib/x86_64-linux-gnu
