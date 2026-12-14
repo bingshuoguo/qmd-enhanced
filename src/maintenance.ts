@@ -12,7 +12,6 @@ import {
   cleanupOrphanedVectors,
   deleteLLMCache,
   deleteInactiveDocuments,
-  clearAllEmbeddings,
   optimizeDocumentsFts,
   previewCleanup,
   repackVectors,
@@ -20,7 +19,10 @@ import {
   vectorTableLayout,
   type CleanupStats,
   type VectorTableLayout,
-} from "./store.js";
+} from "./storage/maintenance.js";
+import {
+  clearAllEmbeddings,
+} from "./indexing/embed.js";
 
 export class Maintenance {
   private store: Store;

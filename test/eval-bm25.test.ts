@@ -8,16 +8,15 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from "fs";
 import { join, dirname } from "path";
 import { tmpdir } from "os";
-import type { Database } from "../src/db.js";
+import type { Database } from "../src/storage/db.js";
 import { createHash } from "crypto";
 import { fileURLToPath } from "url";
 
 import {
   createStore,
-  searchFTS,
-  insertDocument,
-  insertContent,
 } from "../src/store.js";
+import { searchFTS } from "../src/retrieval/fts-search.js";
+import { insertDocument, insertContent } from "../src/storage/documents.js";
 
 // Set INDEX_PATH before importing store to prevent using global index
 const tempDir = mkdtempSync(join(tmpdir(), "qmd-eval-unit-"));

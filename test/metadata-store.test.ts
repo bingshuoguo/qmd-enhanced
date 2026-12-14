@@ -9,13 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
-  reindexCollection,
-  insertContent,
-  insertDocument,
-  hashContent,
-  removeCollection,
-  deleteInactiveDocuments,
-  getStatus,
   type Store,
 } from "../src/store.js";
 import {
@@ -23,8 +16,13 @@ import {
   replaceDocumentMetadata,
   countDocumentsPendingMetadata,
   getMetadataByFilepath,
-} from "../src/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+} from "../src/storage/metadata-store.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
+import { reindexCollection } from "../src/indexing/reindex.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { removeCollection } from "../src/storage/collections.js";
+import { deleteInactiveDocuments } from "../src/storage/maintenance.js";
+import { getStatus } from "../src/storage/health.js";
 
 let testDir: string;
 let store: Store;

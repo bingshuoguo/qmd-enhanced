@@ -21,7 +21,7 @@ import {
   isLiveEmbedLockHolder,
   tryAcquireEmbedLock,
   EMBED_LOCK_BUSY_MESSAGE,
-} from "../src/cli/embed-lock.ts";
+} from "../src/indexing/embed-lock.ts";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const holderScript = join(thisDir, "_helpers", "embed-lock-holder.ts");

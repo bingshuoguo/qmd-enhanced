@@ -5,8 +5,8 @@
  * JSON, CSV, XML, Markdown, files list, and CLI (colored terminal output).
  */
 
-import { extractSnippet } from "../store.js";
-import type { SearchResult, MultiGetResult, DocumentResult } from "../store.js";
+import { type SearchResult, type MultiGetResult, type DocumentResult } from "../core/results.js";
+import { extractSnippet } from "../retrieval/snippet.js";
 
 // =============================================================================
 // Types

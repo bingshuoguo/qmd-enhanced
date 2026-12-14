@@ -27,22 +27,22 @@ import { spawn } from "child_process";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import YAML from "yaml";
-import { openDatabase } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
   createStore,
-  toVirtualPath,
+} from "../src/store.js";
+import type { CollectionConfig } from "../src/config/collections.js";
+import { toVirtualPath, syncConfigToDb } from "../src/storage/collections.js";
+import {
   insertDocument,
   insertContent,
   hashContent,
-  handelize,
-  normalizePathSeparators,
-  syncConfigToDb,
   findOrMigrateLegacyDocument,
   findActiveDocument,
-  findDocument,
-} from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+} from "../src/storage/documents.js";
+import { handelize, normalizePathSeparators } from "../src/core/paths.js";
+import { findDocument } from "../src/retrieval/lookup.js";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(thisDir, "..");

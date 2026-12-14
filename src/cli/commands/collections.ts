@@ -1,25 +1,10 @@
 // Collection and context management, metadata discovery, and `qmd init`.
 
-import type { Database } from "../../db.js";
+import type { Database } from "../../storage/db.js";
 import { join as pathJoin, resolve as pathResolve } from "path";
 import { realpathSync, existsSync, mkdirSync } from "fs";
 import {
-  getPwd,
-  getRealPath,
-  homedir,
-  resolve,
-  listCollections,
-  removeCollection,
-  deleteStoreCollection,
-  hasCollectionIndexState,
-  assertRenameTargetAvailable,
-  reconcilePublishedRename,
-  parseVirtualPath,
-  isVirtualPath,
-  DEFAULT_GLOB,
   createStore,
-  syncConfigToDb,
-  invalidateConfigHash,
 } from "../../store.js";
 import {
   countDocumentsPendingMetadata,
@@ -29,14 +14,8 @@ import {
   MetadataBindingBudgetError,
   type ListMetadataOptions,
   type ListMetadataResult,
-} from "../../metadata-store.js";
-import { formatMetadataKeySummaries, formatMetadataOverview } from "../../metadata-format.js";
-import {
-  resolveModels,
-  parseLanguagePreset,
-  defaultEmbedModelForLang,
-  type LanguagePreset,
-} from "../../llm.js";
+} from "../../storage/metadata-store.js";
+import { formatMetadataKeySummaries, formatMetadataOverview } from "../metadata-format.js";
 import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,
@@ -50,7 +29,7 @@ import {
   hasPendingRename,
   withConfigLocked,
   setConfigSource,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import { c, formatTimeAgo } from "../term.js";
 import { collectSensitiveSnapshot, localConfigIsFullyTrusted, sanitizeConfigForTrust, trustCurrentConfig } from "../config-trust.js";
 import {
@@ -63,13 +42,33 @@ import {
   ensureModelsConfiguredForCli,
   setStoreDbPathOverride,
 } from "../context.js";
+import { resolveModels, parseLanguagePreset, defaultEmbedModelForLang, type LanguagePreset } from "../../core/model-presets.js";
+import {
+  getPwd,
+  getRealPath,
+  homedir,
+  resolve,
+  parseVirtualPath,
+  isVirtualPath,
+} from "../../core/paths.js";
+import {
+  listCollections,
+  removeCollection,
+  deleteStoreCollection,
+  hasCollectionIndexState,
+  assertRenameTargetAvailable,
+  reconcilePublishedRename,
+  syncConfigToDb,
+  invalidateConfigHash,
+} from "../../storage/collections.js";
+import { DEFAULT_GLOB } from "../../core/paths.js";
 import {
   collectionSearchFilter,
   parseCliMetadataFilter,
   parseCliMetadataMatch,
   warnPendingMetadata,
-} from "./search.js";
-import { indexFiles } from "./indexing.js";
+} from "../filters.js";
+import { indexFiles } from "../index-runner.js";
 
 function sameDirectory(a: string, b: string): boolean {
   try {
@@ -428,7 +427,7 @@ export async function collectionAdd(pwd: string, globPattern: string, name?: str
   const snap = collectSensitiveSnapshot();
   const mayRefreshTrust = (!snap.processors?.length && !snap.zhDict) || localConfigIsFullyTrusted();
   // Add to YAML config + sync to SQLite
-  const { addCollection } = await import("../../collections.js");
+  const { addCollection } = await import("../../config/collections.js");
   addCollection(collName, pwd, globPattern);
   // The user just typed this path, so it needs no separate approval (#889).
   if (mayRefreshTrust) trustCurrentConfig();

@@ -1,4 +1,4 @@
-import { openDatabase } from "../db.js";
+import { openDatabase } from "../storage/db.js";
 import { spawn as nodeSpawn } from "child_process";
 import {
   MCP_DAEMON_EXIT_SECTION_BUDGET_MS,
@@ -15,32 +15,8 @@ import { dirname, join as pathJoin } from "path";
 import { parseArgs } from "util";
 import type { HttpServerHandle } from "../mcp/server.js";
 import { realpathSync, statSync, existsSync, openSync, closeSync, mkdirSync } from "fs";
-import {
-  getPwd,
-  getRealPath,
-  resolve,
-  enableProductionMode,
-  findSimilarFiles,
-  clearAllEmbeddings,
-  insertEmbedding,
-  getStatus,
-  getCacheKey,
-  getCachedResult,
-  setCachedResult,
-  toVirtualPath,
-  findActiveDocument,
-  previewCleanup,
-  runCleanup,
-  type VectorTableLayout,
-  getCollectionsWithoutContext,
-  getTopLevelPathsWithoutContext,
-  handelize,
-  DEFAULT_MULTI_GET_MAX_BYTES,
-  type ReindexResult,
-} from "../store.js";
-import { isRemoteEmbedModel } from "../remote-embed.js";
-import { isJevModel } from "../jev.js";
-import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR, resolveEmbedModel, resolveGenerateModel, resolveRerankModel } from "../llm.js";
+import { isJevModel } from "../runtime/jev.js";
+import { disposeDefaultLlamaCpp, pullModels, DEFAULT_MODEL_CACHE_DIR } from "../runtime/llm.js";
 import {
   formatSearchResults,
   formatDocuments,
@@ -53,7 +29,7 @@ import {
   getLocalDbPath,
   getConfigPath,
   configExists,
-} from "../collections.js";
+} from "../config/collections.js";
 import {
   c,
   formatBytes,
@@ -82,7 +58,6 @@ import { showStatus, showDoctor } from "./commands/doctor.js";
 import { runConfigCommand } from "./commands/config.js";
 import {
   resolveCollectionFilter,
-  parseCliMetadataFilter,
   search,
   vectorSearch,
   querySearch,
@@ -108,6 +83,55 @@ import {
   collectionMetadata,
   parseCliMetadataOptions,
 } from "./commands/collections.js";
+import { resolveEmbedModel, resolveGenerateModel, resolveRerankModel, isRemoteEmbedModel } from "../core/model-presets.js";
+import {
+  getPwd,
+  getRealPath,
+  resolve,
+  handelize,
+} from "../core/paths.js";
+import {
+  enableProductionMode,
+} from "../storage/schema.js";
+import {
+  insertEmbedding,
+} from "../storage/vectors.js";
+import {
+  toVirtualPath,
+} from "../storage/collections.js";
+import {
+  findActiveDocument,
+} from "../storage/documents.js";
+import {
+  previewCleanup,
+  runCleanup,
+  type VectorTableLayout,
+} from "../storage/maintenance.js";
+import {
+  getStatus,
+} from "../storage/health.js";
+import {
+  type ReindexResult,
+} from "../indexing/write-batch.js";
+import {
+  clearAllEmbeddings,
+} from "../indexing/embed.js";
+import {
+  findSimilarFiles,
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "../retrieval/lookup.js";
+import {
+  parseCliMetadataFilter,
+} from "./filters.js";
+import {
+  getCacheKey,
+  getCachedResult,
+  setCachedResult,
+} from "../storage/cache.js";
+import {
+  getCollectionsWithoutContext,
+  getTopLevelPathsWithoutContext,
+} from "../storage/contexts.js";
 export { parseStructuredQuery } from "./commands/search.js";
 export { checkEmbeddingVectorSamples } from "./commands/doctor.js";
 export { buildEditorUri, termLink } from "./output.js";
@@ -581,7 +605,7 @@ if (isMain) {
             console.error("  Omit command to clear it");
             process.exit(1);
           }
-          const { updateCollectionSettings, getCollection } = await import("../collections.js");
+          const { updateCollectionSettings, getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);
@@ -609,7 +633,7 @@ if (isMain) {
             console.error(`  ${subcommand === 'include' ? 'Include' : 'Exclude'} collection in default queries`);
             process.exit(1);
           }
-          const { updateCollectionSettings, getCollection } = await import("../collections.js");
+          const { updateCollectionSettings, getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);
@@ -628,7 +652,7 @@ if (isMain) {
             console.error("Usage: qmde collection show <name>");
             process.exit(1);
           }
-          const { getCollection } = await import("../collections.js");
+          const { getCollection } = await import("../config/collections.js");
           const col = getCollection(name);
           if (!col) {
             console.error(`Collection not found: ${name}`);

@@ -4,8 +4,8 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { openDatabase } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
   parseMetadataFilter,
   parseMetadataMatch,
@@ -15,9 +15,9 @@ import {
   MetadataFilterError,
   METADATA_FILTER_LIMITS,
   type MetadataFilter,
-} from "../src/metadata-filter.js";
-import { initializeMetadataSchema, replaceDocumentMetadata } from "../src/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+} from "../src/core/metadata-filter.js";
+import { initializeMetadataSchema, replaceDocumentMetadata } from "../src/storage/metadata-store.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 
 // =============================================================================
 // Validation

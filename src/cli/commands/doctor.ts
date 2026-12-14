@@ -1,46 +1,19 @@
 // `qmd status` and `qmd doctor` diagnostics.
 
-import { type Database, isBun } from "../../db.js";
+import { type Database, isBun } from "../../storage/db.js";
 import { readMcpDaemonPidState, removeStaleMcpDaemonPidfile } from "../mcp-pid.js";
 import { join as pathJoin } from "path";
 import { readdirSync, statSync, existsSync } from "fs";
-import {
-  homedir,
-  listCollections,
-  getHashesNeedingEmbedding,
-  getEmbeddingVectorSamples,
-  extractTitle,
-  formatDocForEmbedding,
-  getEmbeddingFingerprint,
-  chunkDocumentByTokens,
-  countOrphanedVectors,
-  countActiveDocuments,
-  countContentVectors,
-  getLatestDocumentModifiedAt,
-  getSqliteVersion,
-  getVecVersion,
-  getEmbeddingFingerprintGroups,
-  DEFAULT_EMBED_MODEL,
-  DEFAULT_RERANK_MODEL,
-  DEFAULT_QUERY_MODEL,
-  CHUNKER_VERSION,
-  CHUNK_HEADER_VERSION,
-  inspectDocumentsFtsSchema,
-  maybeAdoptLegacyEmbeddingFingerprint,
-} from "../../store.js";
-import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../metadata-store.js";
-import { hasVectorIndex, storedEmbedding } from "../../vec-layout.js";
-import { isRemoteEmbedModel } from "../../remote-embed.js";
-import { isJevModel } from "../../jev.js";
+import { countDocumentsPendingMetadata, countDocumentsWithMetadata, countMetadataKeys } from "../../storage/metadata-store.js";
+import { hasVectorIndex, storedEmbedding } from "../../storage/vec-layout.js";
+import { isJevModel } from "../../runtime/jev.js";
 import {
   getDefaultLlamaCpp,
   withLLMSession,
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   isDarwinMetalMitigationActive,
-  getEmbedModelDisplayAlias,
-} from "../../llm.js";
-import { formatChinesePresetHint, shouldSuggestChinesePreset } from "./config.js";
+} from "../../runtime/llm.js";
 import { localConfigIsFullyTrusted, sanitizeConfigForTrust } from "../config-trust.js";
 import {
   getCollection as getCollectionFromYaml,
@@ -49,8 +22,8 @@ import {
   getConfigPath,
   type CollectionConfig,
   type ModelsConfig,
-} from "../../collections.js";
-import { c, formatTimeAgo, formatBytes } from "../term.js";
+} from "../../config/collections.js";
+import { c, formatTimeAgo, formatBytes, formatCount, shortModelName } from "../term.js";
 import {
   getStore,
   getDb,
@@ -61,6 +34,46 @@ import {
   resolveModelsForCli,
 } from "../context.js";
 import { readPackageJson } from "../help.js";
+import { getEmbedModelDisplayAlias, isRemoteEmbedModel } from "../../core/model-presets.js";
+import {
+  homedir,
+} from "../../core/paths.js";
+import {
+  formatDocForEmbedding,
+  getEmbeddingFingerprint,
+  CHUNKER_VERSION,
+  CHUNK_HEADER_VERSION,
+} from "../../core/embedding-contract.js";
+import {
+  listCollections,
+} from "../../storage/collections.js";
+import {
+  extractTitle,
+} from "../../storage/documents.js";
+import {
+  countOrphanedVectors,
+} from "../../storage/maintenance.js";
+import {
+  countActiveDocuments,
+  countContentVectors,
+  getLatestDocumentModifiedAt,
+  getSqliteVersion,
+  getVecVersion,
+  getEmbeddingFingerprintGroups,
+} from "../../storage/queries.js";
+import {
+  getHashesNeedingEmbedding,
+  getEmbeddingVectorSamples,
+} from "../../storage/health.js";
+import {
+  chunkDocumentByTokens,
+} from "../../indexing/chunker.js";
+import {
+  maybeAdoptLegacyEmbeddingFingerprint,
+} from "../../indexing/embed.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../../core/model-presets.js";
+import { inspectDocumentsFtsSchema } from "../../storage/fts-index.js";
+import { formatChinesePresetHint, shouldSuggestChinesePreset } from "../zh-preset-hint.js";
 
 function isForceCpuEnabled(): boolean {
   const value = process.env.QMD_FORCE_CPU;
@@ -181,7 +194,7 @@ export async function showStatus(): Promise<void> {
 
   // AST chunking status
   try {
-    const { getASTStatus } = await import("../../ast.js");
+    const { getASTStatus } = await import("../../indexing/ast.js");
     const ast = await getASTStatus();
     console.log(`\n${c.bold}AST Chunking${c.reset}`);
     if (ast.available) {
@@ -321,16 +334,6 @@ function doctorCheck(label: string, ok: boolean, details: string): void {
   console.log(`${mark} ${label}: ${details}`);
 }
 
-export function formatCount(n: number): string {
-  return n.toLocaleString("en-US");
-}
-
-export function shortModelName(model: string): string {
-  if (model.startsWith("hf:")) {
-    return model.split("/").pop() || model;
-  }
-  return model.length > 56 ? `${model.slice(0, 53)}...` : model;
-}
 
 function normalizedDoctorNextSteps(steps: string[]): string[] {
   const unique = Array.from(new Set(steps));

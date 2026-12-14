@@ -4,7 +4,7 @@ import { join } from "path";
 
 describe("LLM module loading", () => {
   test("node-llama-cpp is only dynamically imported by LLM operations", () => {
-    const source = readFileSync(join(process.cwd(), "src", "llm.ts"), "utf-8");
+    const source = readFileSync(join(process.cwd(), "src", "runtime", "llm.ts"), "utf-8");
 
     expect(source).not.toMatch(/import\s+(?!type\b)[\s\S]*?from\s+["']node-llama-cpp["']/);
     expect(source).toContain('import("node-llama-cpp")');

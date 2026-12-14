@@ -20,9 +20,10 @@
  * truncate buffered pipe writes.
  */
 import { readSync } from "node:fs";
-import { CollectionConfigScope } from "../../src/collections.ts";
-import { sleepSync } from "../../src/db.ts";
-import { createStore, syncConfigToDb } from "../../src/store.ts";
+import { CollectionConfigScope } from "../../src/config/collections.ts";
+import { sleepSync } from "../../src/storage/db.ts";
+import { createStore } from "../../src/store.ts";
+import { syncConfigToDb } from "../../src/storage/collections.js";
 
 /**
  * Transient stdin read failures: no byte buffered yet (`EAGAIN`, with

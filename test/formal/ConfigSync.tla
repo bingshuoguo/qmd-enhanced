@@ -16,8 +16,8 @@ EXTENDS Naturals
 \*   bunx everystate -config test/formal/ConfigSyncControl.cfg \
 \*        test/formal/ConfigSync.tla                                  exit 0
 \*
-\* src/index.ts createStore()/addCollection(), src/collections.ts
-\* CollectionConfigScope, src/store.ts syncConfigToDb():
+\* src/index.ts createStore()/addCollection(), src/config/collections.ts
+\* CollectionConfigScope, src/storage/collections.ts syncConfigToDb():
 \*   - a store opening its index reads the config file and mirrors it into
 \*     store_collections as ONE critical section under the config lock
 \*     (CollectionConfigScope.withLockedConfig), so a mutation another process

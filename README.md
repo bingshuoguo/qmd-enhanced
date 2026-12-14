@@ -276,7 +276,7 @@ For indexing/embedding flows, Smart/AST chunking weights, and full scoring detai
    - `N = 2`: strict `AND` first; falls back to `OR` (`0.45×` score penalty, marked `relaxed`) only on zero hits.
    - `N ≥ 3`: single FTS5 `OR` recall of Top-200 candidates, rescored in TypeScript with Soft-MSM (`m_soft = 2` for `3..5` terms, `3` for `≥ 6`; `0.45×` gate below threshold) weighted by term-length coverage `(0.4 + 0.6 * L_hit / L_total) * |bm25|`, aligned with SQLite `unicode61`, NFD diacritics, and CJK tokenization.
    - Preserves a lightweight Tier-1 `AND LIMIT 2` probe so strong exact-match hits can bypass LLM expansion cleanly.
-2. **VH-SFT Query Expansion (`src/query-expansion-vh.ts`)**:
+2. **VH-SFT Query Expansion (`src/core/expansion/vh.ts`)**:
    - Runs under the sealed **Profile D** contract (`temperature=0`, empty system prompt, GBNF grammar requiring 1 `hyde:` line + 1–2 `vec:` lines, natural stop required).
    - Malformed or truncated generations safely fall back to the original query alone with a warning on stderr. Skipped automatically on stores without vector embeddings.
 3. **Reciprocal Rank Fusion (RRF)**:
@@ -296,7 +296,7 @@ Models auto-download from Hugging Face on first use and cache in `~/.cache/qmd/m
 | **Rerank** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **Generate (Expansion)** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). For Chinese, use the `lang` preset described below. Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts).
+Override models in `~/.config/qmd/index.yml` (under `models:`) or set `QMD_EMBED_MODEL` for multilingual corpora (e.g. `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`, then re-run `qmde embed -f`). For Chinese, use the `lang` preset described below. Note that replacing `generate` requires a model trained for the VH `hyde:`/`vec:` contract in [`src/core/expansion/vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/core/expansion/vh.ts).
 
 Remote models are optional: `models.embed` accepts an OpenAI-compatible API-base URI and `models.rerank` accepts `typesafe:<model>`; see [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional). The benchmark numbers above were measured with the local defaults.
 

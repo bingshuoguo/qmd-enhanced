@@ -20,14 +20,81 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import {
   createStore as createStoreInternal,
-  hybridQuery,
-  structuredSearch,
-  extractSnippet,
-  addLineNumbers,
-  DEFAULT_MULTI_GET_MAX_BYTES,
-  reindexCollection,
-  EmbedLockBusyError,
-  generateEmbeddings,
+  type Store as InternalStore,
+} from "./store.js";
+import {
+  LlamaCpp,
+  withLLMSessionForLlm,
+} from "./runtime/llm.js";
+export { RemoteEmbedder } from "./runtime/remote-embed.js";
+export type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
+export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./runtime/jev.js";
+export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDecisionModel } from "./runtime/jev.js";
+export { createCommandProcessor } from "./runtime/processors.js";
+export type { DocumentProcessor, ProcessorInput, ProcessorDocument } from "./runtime/processors.js";
+import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
+import { requireProcessor } from "./indexing/processor-store.js";
+import type {
+  DocumentMetadata,
+  MetadataScalar,
+  MetadataScalarArray,
+  MetadataValue,
+  MetadataValueType,
+} from "./core/metadata.js";
+import {
+  parseMetadataFilter,
+  parseMetadataMatch,
+  MetadataFilterError,
+  type MetadataFilter,
+  type MetadataFilterGroup,
+  type MetadataFilterNegation,
+  type MetadataCondition,
+  type MetadataPredicate,
+  type MetadataPredicateGroup,
+  type MetadataPredicateNegation,
+  type MetadataMatch,
+  type MetadataEntryCondition,
+  type MetadataEntryField,
+} from "./core/metadata-filter.js";
+import {
+  listMetadata as storeListMetadata,
+  MetadataBindingBudgetError,
+  MetadataOptionError,
+  type ListMetadataOptions,
+  type ListMetadataResult,
+  type MetadataKeySummary,
+  type MetadataKeyTypeSummary,
+  type MetadataValueCount,
+  type MetadataKeyOverview,
+} from "./storage/metadata-store.js";
+import {
+  CollectionConfigScope,
+  ConfigScopeClosedError,
+  type ConfigMirror,
+  type ConfigSourceOptions,
+  type Collection,
+  type CollectionConfig,
+  type NamedCollection,
+  type ContextMap,
+} from "./config/collections.js";
+import { resolveEmbedModel } from "./core/model-presets.js";
+import {
+  type DocumentResult,
+  type DocumentNotFound,
+  type DocumentExcludedByIgnore,
+  type DocumentLookupError,
+  type SearchResult,
+  type ExpandedQuery,
+  type MultiGetResult,
+} from "./core/results.js";
+import {
+  type HybridQueryExplain,
+} from "./core/explain.js";
+import { hasProcessorMode } from "./storage/processor-state.js";
+import {
+  copyVectorsToNewCollections,
+} from "./storage/vectors.js";
+import {
   listCollections as storeListCollections,
   syncConfigToDb,
   invalidateConfigHash,
@@ -46,90 +113,53 @@ import {
   updateStoreContext,
   removeStoreContext,
   setStoreGlobalContext,
+} from "./storage/collections.js";
+import {
   vacuumDatabase,
   cleanupOrphanedContent,
   cleanupOrphanedVectors,
-  copyVectorsToNewCollections,
   deleteLLMCache,
   deleteInactiveDocuments,
-  clearAllEmbeddings,
-  type Store as InternalStore,
-  type DocumentResult,
-  type DocumentNotFound,
-  type DocumentExcludedByIgnore,
-  type DocumentLookupError,
-  type SearchResult,
-  type HybridQueryResult,
-  type HybridQueryOptions,
-  type HybridQueryExplain,
-  type ExpandedQuery,
-  type StructuredSearchOptions,
-  type MultiGetResult,
+} from "./storage/maintenance.js";
+import {
   type IndexStatus,
   type IndexHealthInfo,
-  type SearchHooks,
+} from "./storage/health.js";
+import {
   type ReindexProgress,
   type ReindexResult,
+} from "./indexing/write-batch.js";
+import {
+  type ChunkStrategy,
+} from "./indexing/chunker-legacy.js";
+import {
+  reindexCollection,
+} from "./indexing/reindex.js";
+import {
+  EmbedLockBusyError,
+  generateEmbeddings,
+  clearAllEmbeddings,
   type EmbedProgress,
   type EmbedResult,
-  type ChunkStrategy,
-} from "./store.js";
+} from "./indexing/embed.js";
 import {
-  LlamaCpp,
-  resolveEmbedModel,
-  withLLMSessionForLlm,
-} from "./llm.js";
-export { RemoteEmbedder } from "./remote-embed.js";
-export type { RemoteEmbedOptions } from "./remote-embed.js";
-export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./jev.js";
-export type { JevRerankOptions, DecisionRerankStyle, DecisionRerankApi, ParsedDecisionModel } from "./jev.js";
-export { createCommandProcessor } from "./processors.js";
-export type { DocumentProcessor, ProcessorInput, ProcessorDocument, CommandProcessorSpec } from "./processors.js";
-import { snapshotProcessor, type DocumentProcessor } from "./processors.js";
-import { requireProcessor, hasProcessorMode } from "./processor-store.js";
-import type {
-  DocumentMetadata,
-  MetadataScalar,
-  MetadataScalarArray,
-  MetadataValue,
-  MetadataValueType,
-} from "./metadata.js";
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "./retrieval/lookup.js";
 import {
-  parseMetadataFilter,
-  parseMetadataMatch,
-  MetadataFilterError,
-  type MetadataFilter,
-  type MetadataFilterGroup,
-  type MetadataFilterNegation,
-  type MetadataCondition,
-  type MetadataPredicate,
-  type MetadataPredicateGroup,
-  type MetadataPredicateNegation,
-  type MetadataMatch,
-  type MetadataEntryCondition,
-  type MetadataEntryField,
-} from "./metadata-filter.js";
+  extractSnippet,
+  addLineNumbers,
+} from "./retrieval/snippet.js";
 import {
-  listMetadata as storeListMetadata,
-  MetadataBindingBudgetError,
-  MetadataOptionError,
-  type ListMetadataOptions,
-  type ListMetadataResult,
-  type MetadataKeySummary,
-  type MetadataKeyTypeSummary,
-  type MetadataValueCount,
-  type MetadataKeyOverview,
-} from "./metadata-store.js";
-import {
-  CollectionConfigScope,
-  ConfigScopeClosedError,
-  type ConfigMirror,
-  type ConfigSourceOptions,
-  type Collection,
-  type CollectionConfig,
-  type NamedCollection,
-  type ContextMap,
-} from "./collections.js";
+  hybridQuery,
+  structuredSearch,
+  type HybridQueryResult,
+  type HybridQueryOptions,
+  type StructuredSearchOptions,
+  type SearchHooks,
+} from "./retrieval/hybrid.js";
+export { type CommandProcessorSpec } from "./core/processor-spec.js";
+export { type ChunkStrategy } from "./indexing/chunker-legacy.js";
+export { getDefaultDbPath } from "./storage/schema.js";
 
 // Re-export types for SDK consumers
 export type {
@@ -197,16 +227,14 @@ export { extractSnippet, addLineNumbers, DEFAULT_MULTI_GET_MAX_BYTES };
 // Re-export the embed busy error so SDK callers can recognize a run that lost
 // the index's embed lock to another process instead of retrying blindly.
 export { EmbedLockBusyError };
-export type { ChunkStrategy } from "./store.js";
 
 // Re-export the per-store collection config ownership API. Each store binds one
 // scope; consumers can build scopes directly to mirror the CLI's behavior.
 export { CollectionConfigScope, ConfigScopeClosedError };
-export { PendingRenameError, CorruptPendingRenameError, ConfigLockTimeoutError, NestedConfigMutationError } from "./collections.js";
+export { PendingRenameError, CorruptPendingRenameError, ConfigLockTimeoutError, NestedConfigMutationError } from "./config/collections.js";
 export type { ConfigSourceOptions, ConfigMirror };
 
 // Re-export getDefaultDbPath for CLI/MCP that need the default database location
-export { getDefaultDbPath } from "./store.js";
 
 // Re-export Maintenance class for CLI housekeeping operations
 export { Maintenance } from "./maintenance.js";

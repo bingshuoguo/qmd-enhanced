@@ -2,31 +2,41 @@
 
 import { relative as relativePath } from "path";
 import { realpathSync, existsSync } from "fs";
-import {
-  getContextForPath,
-  findDocument,
-  resolveCommaListName,
-  matchFilesByGlob,
-  parseVirtualPath,
-  buildVirtualPath,
-  isVirtualPath,
-  isDocid,
-  resolveVirtualPath,
-  getDocumentHash,
-  getDocumentContent,
-  countDocumentsInCollection,
-  listDocumentsWithMeta,
-  addLineNumbers,
-  DEFAULT_MULTI_GET_MAX_BYTES,
-} from "../../store.js";
 import { escapeXml, type OutputFormat } from "../formatter.js";
 import {
   getCollection as getCollectionFromYaml,
   listCollections as yamlListCollections,
   setConfigIndexName,
-} from "../../collections.js";
+} from "../../config/collections.js";
 import { c, formatBytes } from "../term.js";
 import { getDb, closeDb, setIndexName } from "../context.js";
+import {
+  parseVirtualPath,
+  buildVirtualPath,
+  isVirtualPath,
+} from "../../core/paths.js";
+import {
+  resolveVirtualPath,
+} from "../../storage/collections.js";
+import {
+  getContextForPath,
+} from "../../storage/contexts.js";
+import {
+  getDocumentHash,
+  getDocumentContent,
+  countDocumentsInCollection,
+  listDocumentsWithMeta,
+} from "../../storage/queries.js";
+import {
+  findDocument,
+  resolveCommaListName,
+  matchFilesByGlob,
+  isDocid,
+  DEFAULT_MULTI_GET_MAX_BYTES,
+} from "../../retrieval/lookup.js";
+import {
+  addLineNumbers,
+} from "../../retrieval/snippet.js";
 
 // Compute unique display path for a document
 // Always include at least parent folder + filename, add more parent dirs until unique

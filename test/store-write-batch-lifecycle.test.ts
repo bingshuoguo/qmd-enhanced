@@ -12,8 +12,10 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStore, reindexCollection, scanWriteBatch, type Store } from "../src/store.js";
-import type { DocumentProcessor } from "../src/processors.js";
+import { createStore, type Store } from "../src/store.js";
+import type { DocumentProcessor } from "../src/runtime/processors.js";
+import { reindexCollection } from "../src/indexing/reindex.js";
+import { scanWriteBatch } from "../src/indexing/write-batch.js";
 
 const FILE_COUNT = 3;
 

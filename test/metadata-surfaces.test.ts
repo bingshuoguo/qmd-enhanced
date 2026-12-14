@@ -20,16 +20,14 @@ import {
 } from "../src/index.js";
 import {
   createStore as createInternalStore,
-  insertContent,
-  insertDocument,
-  hashContent,
-  syncConfigToDb,
-  _resetProductionModeForTesting,
 } from "../src/store.js";
-import { replaceDocumentMetadata } from "../src/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+import { replaceDocumentMetadata } from "../src/storage/metadata-store.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { syncConfigToDb } from "../src/storage/collections.js";
+import { _resetProductionModeForTesting } from "../src/storage/schema.js";
 
 let testDir: string;
 
@@ -199,7 +197,7 @@ describe("MCP and HTTP metadata filter", () => {
   const origIndexPath = process.env.INDEX_PATH;
   const origConfigDir = process.env.QMD_CONFIG_DIR;
 
-  async function seedDoc(db: import("../src/db.js").Database, path: string, body: string, metadata: DocumentMetadata): Promise<void> {
+  async function seedDoc(db: import("../src/storage/db.js").Database, path: string, body: string, metadata: DocumentMetadata): Promise<void> {
     const now = new Date().toISOString();
     const hash = await hashContent(body);
     insertContent(db, hash, body, now);

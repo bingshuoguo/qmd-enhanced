@@ -24,7 +24,7 @@ import {
   loadConfig,
   setConfigIndexName,
   setConfigSource,
-} from "../src/collections.js";
+} from "../src/config/collections.js";
 
 let testDir: string;
 let configDir: string;

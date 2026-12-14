@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
-  insertContext,
-  upsertStoreCollection,
-  getStoreContexts,
 } from "../src/store.js";
+import { insertContext } from "../src/storage/contexts.js";
+import { upsertStoreCollection, getStoreContexts } from "../src/storage/collections.js";
 
 let testDir: string;
 

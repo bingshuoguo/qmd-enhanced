@@ -5,16 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { createStore, JevReranker, RemoteEmbedder, type CollectionConfig } from "../src/index.js";
-import { findLocalConfigPath, setConfigSource } from "../src/collections.js";
+import { findLocalConfigPath, setConfigSource } from "../src/config/collections.js";
 import {
-  DEFAULT_EMBED_MODEL_URI,
-  DEFAULT_GENERATE_MODEL_URI,
-  DEFAULT_RERANK_MODEL_URI,
   LlamaCpp,
   setNodeLlamaCppModuleForTest,
-} from "../src/llm.js";
+} from "../src/runtime/llm.js";
 import { startMcpHttpServer, type HttpServerHandle } from "../src/mcp/server.js";
-import { recordTrust, sensitiveDigest, type SensitiveSnapshot } from "../src/trust.js";
+import { recordTrust, sensitiveDigest, type SensitiveSnapshot } from "../src/config/trust.js";
+import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../src/core/model-presets.js";
 
 const builtins = {
   embed: DEFAULT_EMBED_MODEL_URI,

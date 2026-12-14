@@ -21,17 +21,10 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import type { Token as LlamaToken } from "node-llama-cpp";
-import { LlamaCpp, type EmbeddingResult } from "../src/llm.js";
-import type { Database } from "../src/db.js";
+import { LlamaCpp, type EmbeddingResult } from "../src/runtime/llm.js";
+import type { Database } from "../src/storage/db.js";
 import {
   createStore,
-  generateEmbeddings,
-  hashContentSync,
-  extractTitle,
-  insertContent,
-  insertDocument,
-  EmbedLockBusyError,
-  type EmbedResult,
   type Store,
 } from "../src/store.js";
 import {
@@ -39,8 +32,15 @@ import {
   EmbedLockBusyError as EmbedLockBusyErrorFromSdk,
   type QMDStore,
 } from "../src/index.js";
-import { acquireEmbedLock, embedLockPathForDb } from "../src/cli/embed-lock.js";
-import type { CollectionConfig } from "../src/collections.js";
+import { acquireEmbedLock, embedLockPathForDb } from "../src/indexing/embed-lock.js";
+import type { CollectionConfig } from "../src/config/collections.js";
+import { generateEmbeddings, EmbedLockBusyError, type EmbedResult } from "../src/indexing/embed.js";
+import {
+  hashContentSync,
+  extractTitle,
+  insertContent,
+  insertDocument,
+} from "../src/storage/documents.js";
 
 let testDir: string;
 let dbPath: string;

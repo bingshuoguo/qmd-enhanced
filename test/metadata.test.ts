@@ -7,7 +7,7 @@ import {
   extractDocumentMetadata,
   METADATA_EXTRACTION_VERSION,
   METADATA_LIMITS,
-} from "../src/metadata.js";
+} from "../src/core/metadata.js";
 
 function buildDoc(frontmatterYaml: string, body: string = "# Title\n\nBody text.\n"): string {
   return `---\n${frontmatterYaml}---\n\n${body}`;

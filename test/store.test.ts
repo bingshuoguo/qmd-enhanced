@@ -7,33 +7,40 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
-import { openDatabase, loadSqliteVec, isBun } from "../src/db.js";
-import type { Database, SQLiteValue } from "../src/db.js";
+import { openDatabase, loadSqliteVec, isBun } from "../src/storage/db.js";
+import type { Database, SQLiteValue } from "../src/storage/db.js";
 import { unlink, mkdtemp, rmdir, writeFile, rm, mkdir, rename, chmod, readFile, symlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
-import * as llmModule from "../src/llm.js";
-import { disposeDefaultLlamaCpp, setDefaultLlamaCpp } from "../src/llm.js";
+import * as llmModule from "../src/runtime/llm.js";
+import { disposeDefaultLlamaCpp, setDefaultLlamaCpp } from "../src/runtime/llm.js";
 import {
   createStore,
-  DEFAULT_EMBED_MODEL,
-  DEFAULT_QUERY_MODEL,
-  DEFAULT_RERANK_MODEL,
-  verifySqliteVecLoaded,
-  getDefaultDbPath,
+  type Store,
+} from "../src/store.js";
+import type { CollectionConfig } from "../src/config/collections.js";
+import { LEGACY_VEC_TABLE, VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, resolveCollectionId, vecInteger } from "../src/storage/vec-layout.js";
+import { verifySqliteVecLoaded, getDefaultDbPath, _resetProductionModeForTesting } from "../src/storage/schema.js";
+import {
   homedir,
   resolve,
   getPwd,
+  normalizeVirtualPath,
+  isVirtualPath,
+  parseVirtualPath,
+} from "../src/core/paths.js";
+import {
   hashContent,
   extractTitle,
-  formatQueryForEmbedding,
-  formatDocForEmbedding,
-  getEmbeddingFingerprint,
+  insertContent,
+  insertDocument,
+} from "../src/storage/documents.js";
+import { getEmbeddingFingerprint } from "../src/core/embedding-contract.js";
+import {
   chunkDocument,
-  chunkDocumentByTokens,
   chunkDocumentAsync,
   chunkDocumentWithBreakPoints,
   mergeBreakPoints,
@@ -41,45 +48,35 @@ import {
   findCodeFences,
   isInsideCodeFence,
   findBestCutoff,
-  type BreakPoint,
   type CodeFenceRegion,
-  reciprocalRankFusion,
-  extractSnippet,
-  getCacheKey,
-  normalizeVirtualPath,
-  isVirtualPath,
-  parseVirtualPath,
-  normalizeDocid,
-  isDocid,
+} from "../src/indexing/chunker-legacy.js";
+import { chunkDocumentByTokens } from "../src/indexing/chunker.js";
+import { type BreakPoint } from "../src/indexing/break-point.js";
+import { reciprocalRankFusion, getHybridRrfWeights, type RankedListMeta } from "../src/retrieval/fusion.js";
+import { extractSnippet } from "../src/retrieval/snippet.js";
+import { getCacheKey } from "../src/storage/cache.js";
+import { normalizeDocid, isDocid } from "../src/retrieval/lookup.js";
+import {
   syncConfigToDb,
-  reindexCollection,
   resolveVirtualPath,
-  STRONG_SIGNAL_MIN_SCORE,
-  STRONG_SIGNAL_MIN_GAP,
-  insertContent,
-  insertDocument,
-  cleanupOrphanedVectors,
-  clearAllEmbeddings,
-  copyVectorsToNewCollections,
-  VECTOR_COPY_BATCH_ROWS,
-  maybeAdoptLegacyEmbeddingFingerprint,
   removeCollection,
   renameCollection,
-  generateEmbeddings,
-  getHybridRrfWeights,
-  _resetProductionModeForTesting,
+} from "../src/storage/collections.js";
+import { reindexCollection } from "../src/indexing/reindex.js";
+import {
+  STRONG_SIGNAL_MIN_SCORE,
+  STRONG_SIGNAL_MIN_GAP,
   hybridQuery,
   structuredSearch,
-  searchVec,
   vectorSearchQuery,
-  type Store,
-  type DocumentResult,
-  type SearchResult,
-  type RankedResult,
-  type RankedListMeta,
-} from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
-import { LEGACY_VEC_TABLE, VEC_COLLECTION_IDS_TABLE, VEC_ROWS_TABLE, VEC_TABLE, deletePartitionRows, resolveCollectionId, vecInteger } from "../src/vec-layout.js";
+} from "../src/retrieval/hybrid.js";
+import { cleanupOrphanedVectors } from "../src/storage/maintenance.js";
+import { clearAllEmbeddings, maybeAdoptLegacyEmbeddingFingerprint, generateEmbeddings } from "../src/indexing/embed.js";
+import { copyVectorsToNewCollections, VECTOR_COPY_BATCH_ROWS } from "../src/storage/vectors.js";
+import { searchVec } from "../src/retrieval/vector-search.js";
+import { type DocumentResult, type SearchResult, type RankedResult } from "../src/core/results.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_QUERY_MODEL, DEFAULT_RERANK_MODEL } from "../src/core/model-presets.js";
+import { formatQueryForEmbedding, formatDocForEmbedding } from "../src/core/embedding-contract.js";
 
 // =============================================================================
 // LlamaCpp Setup
@@ -3826,7 +3823,7 @@ describe("Collection-scoped keyword search", () => {
         close: () => store.db.close(),
       };
 
-      const { searchFTS } = await import("../src/store.js");
+      const { searchFTS } = await import("../src/retrieval/fts-search.js");
       const results = searchFTS(counting, "zebra", 5, scope);
       expect(ftsQueries).toBe(1);
       expect(results.map(r => r.filepath)).toEqual(perCollection.map(r => r.filepath));

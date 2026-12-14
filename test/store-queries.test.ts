@@ -11,16 +11,16 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Database } from "../src/db.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { Database } from "../src/storage/db.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 import {
   createStore,
-  syncConfigToDb,
-  insertContent,
-  insertDocument,
-  insertEmbedding,
-  hashContent,
-  invalidateConfigHash,
+  type Store,
+} from "../src/store.js";
+import { syncConfigToDb, invalidateConfigHash } from "../src/storage/collections.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { insertEmbedding } from "../src/storage/vectors.js";
+import {
   countActiveDocuments,
   countContentVectors,
   getLatestDocumentModifiedAt,
@@ -31,8 +31,7 @@ import {
   getSqliteVersion,
   getVecVersion,
   getEmbeddingFingerprintGroups,
-  type Store,
-} from "../src/store.js";
+} from "../src/storage/queries.js";
 
 let store: Store;
 let db: Database;

@@ -25,7 +25,7 @@
  * by natural exit: the helper never calls process.exit(), which could truncate
  * buffered pipe writes.
  */
-import { openDatabase } from "../../src/db.ts";
+import { openDatabase } from "../../src/storage/db.ts";
 import { claimMcpDaemonPidfile, mcpDaemonLockStatePath } from "../../src/cli/mcp-pid.ts";
 
 let stdinEnded = false;

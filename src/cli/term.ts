@@ -1,6 +1,6 @@
 // Terminal output helpers: colors, cursor, OSC progress, and time/byte formatting.
 
-import { homedir } from "../store.js";
+import { homedir } from "../core/paths.js";
 
 // Terminal colors (respects NO_COLOR env)
 const useColor = !process.env.NO_COLOR && process.stdout.isTTY;
@@ -112,4 +112,15 @@ function shortPath(dirpath: string): string {
     return '~' + dirpath.slice(home.length);
   }
   return dirpath;
+}
+
+export function formatCount(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+export function shortModelName(model: string): string {
+  if (model.startsWith("hf:")) {
+    return model.split("/").pop() || model;
+  }
+  return model.length > 56 ? `${model.slice(0, 53)}...` : model;
 }

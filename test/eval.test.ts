@@ -14,9 +14,9 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { openDatabase } from "../src/db.js";
-import { VEC_TABLE, hasVectorIndex } from "../src/vec-layout.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import { VEC_TABLE, hasVectorIndex } from "../src/storage/vec-layout.js";
+import type { Database } from "../src/storage/db.js";
 import { createHash } from "crypto";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
@@ -27,17 +27,17 @@ process.env.INDEX_PATH = join(tempDir, "eval.sqlite");
 
 import {
   createStore,
-  searchFTS,
-  searchVec,
-  insertDocument,
-  insertContent,
-  insertEmbedding,
-  chunkDocumentByTokens,
-  reciprocalRankFusion,
-  DEFAULT_EMBED_MODEL,
-  type RankedResult,
 } from "../src/store.js";
-import { getDefaultLlamaCpp, formatDocForEmbedding, disposeDefaultLlamaCpp } from "../src/llm.js";
+import { getDefaultLlamaCpp, disposeDefaultLlamaCpp } from "../src/runtime/llm.js";
+import { searchFTS } from "../src/retrieval/fts-search.js";
+import { searchVec } from "../src/retrieval/vector-search.js";
+import { insertDocument, insertContent } from "../src/storage/documents.js";
+import { insertEmbedding } from "../src/storage/vectors.js";
+import { chunkDocumentByTokens } from "../src/indexing/chunker.js";
+import { reciprocalRankFusion } from "../src/retrieval/fusion.js";
+import { type RankedResult } from "../src/core/results.js";
+import { formatDocForEmbedding } from "../src/core/embedding-contract.js";
+import { DEFAULT_EMBED_MODEL } from "../src/core/model-presets.js";
 
 // Eval queries with expected documents
 const evalQueries: {

@@ -3,15 +3,15 @@ EXTENDS Naturals, FiniteSets
 \* Check: bunx everystate test/formal/TrustStore.tla
 \* Mutation: bunx everystate -config test/formal/TrustStoreUnlocked.cfg test/formal/TrustStore.tla
 
-\* src/trust.ts: <config dir>/trusted.json maps a resolved config path to
+\* src/config/trust.ts: <config dir>/trusted.json maps a resolved config path to
 \* {hooks: digest, trustedAt}. That file is the whole record of what has been
 \* approved; a gate that cannot read it treats every path as unapproved.
 \*
-\* Every trust write is mutateTrustStore (src/trust.ts:367-374):
+\* Every trust write is mutateTrustStore (src/config/trust.ts:367-374):
 \*   loadTrustStore -> mutate -> saveTrustStore
 \* Read and write must form one critical section. The lock is an open
 \* BEGIN EXCLUSIVE transaction on trusted.json.lock.sqlite
-\* (src/trust.ts:339-356, same primitive as src/cli/embed-lock.ts); ROLLBACK
+\* (src/config/trust.ts:339-356, same primitive as src/indexing/embed-lock.ts); ROLLBACK
 \* and close end it, and so does process death, so the kernel never leaves it
 \* held and there is no pidfile to go stale.
 \*
@@ -21,7 +21,7 @@ EXTENDS Naturals, FiniteSets
 \* own snapshot, and one approval silently disappears.
 \*
 \* Modeled: two writer processes, one approval each, atomic publish by rename
-\* (src/trust.ts:303-314, so a writer killed before the rename leaves the
+\* (src/config/trust.ts:303-314, so a writer killed before the rename leaves the
 \* previous complete store), and a crash that dies holding the transaction.
 \* Not modeled: revokeTrust (same read-modify-write, and its lost update is
 \* the worse direction — a revoked approval survives), digest comparison and

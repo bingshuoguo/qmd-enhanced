@@ -1,8 +1,6 @@
 // Trust gate for a project-local .qmd config, and the `qmd trust` command.
 
-import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../store.js";
-import { normalizeEmbedModelAlias, defaultEmbedModelForLang } from "../llm.js";
-import { loadConfig, getConfigPath, type CollectionConfig } from "../collections.js";
+import { loadConfig, getConfigPath, type CollectionConfig } from "../config/collections.js";
 import {
   decideLocalConfigGate,
   gatedItems,
@@ -17,8 +15,10 @@ import {
   type BuiltinModels,
   type GatedItems,
   type SensitiveSnapshot,
-} from "../trust.js";
+} from "../config/trust.js";
 import { c } from "./term.js";
+import { normalizeEmbedModelAlias, defaultEmbedModelForLang } from "../core/model-presets.js";
+import { DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, DEFAULT_QUERY_MODEL } from "../core/model-presets.js";
 
 function builtinModels(): BuiltinModels {
   return {

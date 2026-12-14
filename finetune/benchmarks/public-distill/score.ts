@@ -8,9 +8,10 @@ import { parseArgs } from "node:util";
 import { inspectBenchmarkIndex } from "../../../src/bench/bench.js";
 import { loadBenchmarkV2, loadRetrievalProfile, parseQrelsTsv } from "../../../src/bench/qrels.js";
 import { scoreCanonicalRanking, averageCanonicalMetrics } from "../../../src/bench/score.js";
-import { createStore, retrieveForBenchmark } from "../../../src/store.js";
+import { createStore } from "../../../src/store.js";
 import { applyLlamaEnvMitigation } from "../lib/cli.js";
 import { selectByMetricOrder, selectPublicCandidate } from "../lib/public-distill.js";
+import { retrieveForBenchmark } from "../../../src/retrieval/hybrid.js";
 
 function sha256(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -103,7 +104,7 @@ for (const [sourceId, source] of sources) {
 const dbPath = resolve(values.db ?? join(runDir, "index.sqlite"));
 if (!existsSync(dbPath)) throw new Error(`Experiment index does not exist: ${dbPath}`);
 applyLlamaEnvMitigation();
-const { LlamaCpp } = await import("../../../src/llm.js");
+const { LlamaCpp } = await import("../../../src/runtime/llm.js");
 const firstProfile = sources.get(sourceIds[0]!)!.profile;
 const store = createStore(dbPath);
 const llm = new LlamaCpp({

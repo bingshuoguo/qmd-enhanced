@@ -1,23 +1,31 @@
 // Search result rendering (cli/json/csv/md/xml/files) and editor links.
 
 import { existsSync } from "fs";
-import {
-  extractSnippet,
-  parseVirtualPath,
-  buildVirtualPath,
-  resolveVirtualPath,
-  addLineNumbers,
-  type HybridQueryExplain,
-  type ChunkStrategy,
-} from "../store.js";
-import type { DocumentMetadata } from "../metadata.js";
-import type { MetadataFilter } from "../metadata-filter.js";
+import type { DocumentMetadata } from "../core/metadata.js";
+import type { MetadataFilter } from "../core/metadata-filter.js";
 import { escapeCSV, type OutputFormat } from "./formatter.js";
-import { loadConfig } from "../collections.js";
+import { loadConfig } from "../config/collections.js";
 import { c, highlightTerms, formatScore, formatExplainNumber } from "./term.js";
 import { getDb, getActiveIndexName } from "./context.js";
-import { getPublishedDbZhDictSnapshot } from "../fts-index.js";
+import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
 import { renderFullPath, warnUnresolvedFullPaths } from "./commands/docs.js";
+import {
+  parseVirtualPath,
+  buildVirtualPath,
+} from "../core/paths.js";
+import {
+  type HybridQueryExplain,
+} from "../core/explain.js";
+import {
+  resolveVirtualPath,
+} from "../storage/collections.js";
+import {
+  type ChunkStrategy,
+} from "../indexing/chunker-legacy.js";
+import {
+  extractSnippet,
+  addLineNumbers,
+} from "../retrieval/snippet.js";
 
 export type OutputOptions = {
   format: OutputFormat;

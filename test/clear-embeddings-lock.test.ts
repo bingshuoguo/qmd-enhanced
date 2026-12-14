@@ -16,14 +16,12 @@ import { describe, test, expect, afterEach } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Database } from "../src/db.js";
+import type { Database } from "../src/storage/db.js";
 import {
-  clearAllEmbeddings,
   createStore,
-  generateEmbeddings,
-  EmbedLockBusyError,
 } from "../src/store.js";
-import { acquireEmbedLock, embedLockPathForDb } from "../src/cli/embed-lock.js";
+import { acquireEmbedLock, embedLockPathForDb } from "../src/indexing/embed-lock.js";
+import { clearAllEmbeddings, generateEmbeddings, EmbedLockBusyError } from "../src/indexing/embed.js";
 
 const tempDirs: string[] = [];
 

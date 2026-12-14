@@ -10,12 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createStore,
-  insertContent,
-  insertDocument,
-  hashContent,
-  searchFTS,
-  getStatus,
-  getStatusSummary,
   type Store,
 } from "../src/store.js";
 import {
@@ -30,10 +24,13 @@ import {
   replaceDocumentMetadata,
   type ListMetadataOptions,
   type MetadataKeySummary,
-} from "../src/metadata-store.js";
-import type { Database, SQLiteValue } from "../src/db.js";
-import { compileMetadataFilter, compileMetadataMatch, MetadataFilterError, type MetadataFilter, type MetadataMatch } from "../src/metadata-filter.js";
-import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/metadata.js";
+} from "../src/storage/metadata-store.js";
+import type { Database, SQLiteValue } from "../src/storage/db.js";
+import { compileMetadataFilter, compileMetadataMatch, MetadataFilterError, type MetadataFilter, type MetadataMatch } from "../src/core/metadata-filter.js";
+import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "../src/core/metadata.js";
+import { insertContent, insertDocument, hashContent } from "../src/storage/documents.js";
+import { searchFTS } from "../src/retrieval/fts-search.js";
+import { getStatus, getStatusSummary } from "../src/storage/health.js";
 
 let testDir: string;
 let store: Store;

@@ -21,7 +21,7 @@ import {
   rowidList,
   vecLayout,
   vecTableReadable,
-} from "../src/vec-layout.js";
+} from "../src/storage/vec-layout.js";
 
 let store: Store | null = null;
 let dir: string | null = null;

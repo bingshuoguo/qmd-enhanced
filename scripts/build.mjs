@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,10 @@ function run(command, args, options = {}) {
     process.exit(result.status ?? 1);
   }
 }
+
+// Start from an empty dist/: tsc never deletes outputs of moved or removed
+// sources, and package.json ships dist/ verbatim.
+rmSync(join(root, "dist"), { recursive: true, force: true });
 
 run(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.build.json"]);
 

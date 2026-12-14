@@ -84,7 +84,7 @@ if (values.seed && !/^\d+$/.test(values.seed)) {
 
 applyLlamaEnvMitigation();
 
-const { LlamaCpp } = await import("../../src/llm.js");
+const { LlamaCpp } = await import("../../src/runtime/llm.js");
 
 if (values.profile) {
   // Profiled V2-VH path: model path/identity comes from the profile itself.

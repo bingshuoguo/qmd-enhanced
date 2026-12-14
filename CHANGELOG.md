@@ -42,6 +42,13 @@ complete `2.9.0` notes.
   and `src/cli/commands/*.ts`. Pure move: no behavior, output or signature
   changes. `src/cli/qmd.ts` stays the entry point and re-exports its previous
   exports.
+- Split the 7,591-line `src/store.ts` into layered modules under
+  `src/{core,runtime,storage,config,indexing,retrieval}/`. `store.ts` keeps only
+  `createStore()` and the `Store` type. Each layer imports only from the layers
+  below it, with no import cycles. CLI commands no longer import each other, and
+  `cli/` runs no SQL. The `src/index.ts` exports, CLI output, SQLite schema and
+  embedding fingerprints are unchanged, so existing indexes need no rebuild or
+  re-embed. The layout is described in `docs/guides/architecture.md`.
 
 ### Fixed
 
@@ -67,6 +74,8 @@ complete `2.9.0` notes.
 - Stop a command processor's child process when the caller's signal aborts.
   The abort handler was never registered, so the child ran until its own
   timeout.
+- `npm run build` clears `dist/` first. Compiled files of moved or deleted
+  sources stayed in `dist/` and were shipped by `npm pack`.
 
 ## [0.1.0] - 2026-12-06
 

@@ -13,13 +13,13 @@
  */
 
 import { describe, test, expect } from "vitest";
+import { parseStructuredQuery } from "../src/cli/qmd.ts";
 import {
   extractSnippet,
   extractIntentTerms,
   INTENT_WEIGHT_SNIPPET,
   INTENT_WEIGHT_CHUNK,
-} from "../src/store.js";
-import { parseStructuredQuery } from "../src/cli/qmd.ts";
+} from "../src/retrieval/snippet.js";
 
 // =============================================================================
 // extractIntentTerms

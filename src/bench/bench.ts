@@ -43,11 +43,9 @@ import {
   DEFAULT_MODEL_CACHE_DIR,
   inspectGgufFile,
   LlamaCpp,
-} from "../llm.js";
+} from "../runtime/llm.js";
 import {
   createStore as createInternalStore,
-  getEmbeddingFingerprint,
-  retrieveForBenchmark,
   type Store,
 } from "../store.js";
 import {
@@ -62,7 +60,7 @@ import {
   parseExpansionsJsonl,
 } from "./qrels.js";
 import { validateBenchmarkRunName } from "./run-name.js";
-import { VEC_ROWS_TABLE, VEC_TABLE } from "../vec-layout.js";
+import { VEC_ROWS_TABLE, VEC_TABLE } from "../storage/vec-layout.js";
 import type {
   BenchmarkFixture,
   BenchmarkQuery,
@@ -79,6 +77,12 @@ import type {
   LoadedBenchmarkV2,
   RetrievalProfileV2,
 } from "./types.js";
+import {
+  getEmbeddingFingerprint,
+} from "../core/embedding-contract.js";
+import {
+  retrieveForBenchmark,
+} from "../retrieval/hybrid.js";
 
 type Backend = {
   name: string;
@@ -377,7 +381,7 @@ export async function runBenchmark(
     backends?: string[];
     dbPath?: string;
     configPath?: string;
-    config?: import("../collections.js").CollectionConfig;
+    config?: import("../config/collections.js").CollectionConfig;
   } = {},
 ): Promise<BenchmarkResult> {
   // Load fixture

@@ -18,8 +18,8 @@ import {
   copyFileSync,
 } from "fs";
 import { createInterface } from "readline/promises";
-import { getPwd, homedir, resolve } from "../../store.js";
 import { showSkillsHelp } from "../help.js";
+import { getPwd, homedir, resolve } from "../../core/paths.js";
 
 function getSkillInstallDir(globalInstall: boolean): string {
   return globalInstall

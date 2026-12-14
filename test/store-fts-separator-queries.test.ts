@@ -40,14 +40,12 @@ import { join } from "node:path";
 import YAML from "yaml";
 import {
   createStore,
-  hashContent,
-  insertContent,
-  insertDocument,
-  syncConfigToDb,
-  validateSemanticQuery,
   type Store,
 } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
+import { hashContent, insertContent, insertDocument } from "../src/storage/documents.js";
+import { syncConfigToDb } from "../src/storage/collections.js";
+import { validateSemanticQuery } from "../src/retrieval/fts-search.js";
 
 // =============================================================================
 // Fixtures / helpers

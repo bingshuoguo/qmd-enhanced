@@ -28,7 +28,7 @@ import {
   formatDocument,
   type MultiGetFile,
 } from "../src/cli/formatter.js";
-import type { SearchResult, DocumentResult } from "../src/store.js";
+import { type SearchResult, type DocumentResult } from "../src/core/results.js";
 
 // =============================================================================
 // Test Fixtures

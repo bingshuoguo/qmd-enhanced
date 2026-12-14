@@ -10,7 +10,7 @@ EXTENDS Naturals
 \*   bunx everystate -config test/formal/StorePublishUpdateControl.cfg \
 \*        test/formal/StorePublishUpdate.tla                          exit 0
 \*
-\* src/store.ts: the one-time CJK FTS rebuild in
+\* src/storage/schema.ts: the one-time CJK FTS rebuild in
 \* rebuildFTSForCjkNormalization racing a concurrent `qmd update`
 \* (reindexCollection) on the same index, from two processes.
 \*   P: reads documents JOIN content into a per-process shadow FTS table in

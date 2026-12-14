@@ -20,7 +20,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   claimMcpDaemonPidfile,
   classifyMcpDaemonPidfile,
-  isQmdMcpPid,
   mcpDaemonLockStatePath,
   pidfileRecordsPid,
   readMcpDaemonPidState,
@@ -30,6 +29,7 @@ import {
   waitForDaemonChildIdentity,
   waitForDaemonPidfileOwnership,
 } from "../src/cli/mcp-pid.ts";
+import { isQmdMcpPid } from "../src/runtime/process-identity.js";
 
 const DEAD_PID = 999999999;
 

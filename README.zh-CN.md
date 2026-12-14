@@ -276,7 +276,7 @@ await store.close()
    - `N = 2`：先用严格 `AND`；仅在零命中时回退到 `OR`（分数乘以 `0.45×` 惩罚，并标记为 `relaxed`）。
    - `N ≥ 3`：一次 FTS5 `OR` 召回 Top-200 候选，在 TypeScript 中用 Soft-MSM 重新打分（`3..5` 个词时 `m_soft = 2`，`≥ 6` 个词时为 `3`；低于阈值乘以 `0.45×`），并按词长覆盖率加权 `(0.4 + 0.6 * L_hit / L_total) * |bm25|`，分词规则与 SQLite `unicode61`、NFD 去变音符及 CJK 分词保持一致。
    - 保留轻量级的 Tier-1 `AND LIMIT 2` 探测，使强精确匹配结果可以直接跳过 LLM 查询扩展。
-2. **VH-SFT 查询扩展（`src/query-expansion-vh.ts`）**：
+2. **VH-SFT 查询扩展（`src/core/expansion/vh.ts`）**：
    - 在固定的 **Profile D** 契约下运行（`temperature=0`、空 system prompt、GBNF 语法要求恰好 1 行 `hyde:` + 1–2 行 `vec:`、必须自然停止）。
    - 格式错误或被截断的生成结果会安全回退为仅使用原始查询，并在 stderr 输出警告。没有向量嵌入的索引会自动跳过此步骤。
 3. **倒数排名融合（RRF）**：
@@ -296,7 +296,7 @@ await store.close()
 | **重排序（Rerank）** | `hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf` | ~640 MB |
 | **生成（查询扩展）** | `hf:BiteCloud/qmd-query-expansion-vh-1.7B-gguf/qmd-query-expansion-vh-1.7B-q8_0.gguf` | ~1.8 GB |
 
-可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。中文语料请使用下文的 `lang` 预设。注意：替换 `generate` 模型时，新模型必须按照 [`src/query-expansion-vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/query-expansion-vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
+可以在 `~/.config/qmd/index.yml` 的 `models:` 下覆盖模型；对于多语言语料，可设置 `QMD_EMBED_MODEL`（例如 `hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf`，然后重新执行 `qmde embed -f`）。中文语料请使用下文的 `lang` 预设。注意：替换 `generate` 模型时，新模型必须按照 [`src/core/expansion/vh.ts`](https://github.com/bingshuoguo/qmd-enhanced/blob/main/src/core/expansion/vh.ts) 中的 VH `hyde:`/`vec:` 契约训练。
 
 远程模型为可选项：`models.embed` 可填 OpenAI 兼容的 API-base URI，`models.rerank` 可填 `typesafe:<model>`；详见 [Remote Models](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/configuration.md#remote-models-optional)。上文的基准数据均在本地默认模型下测得。
 

@@ -42,10 +42,10 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
-import { openDatabase } from "../src/db.js";
-import type { Database } from "../src/db.js";
+import { openDatabase } from "../src/storage/db.js";
+import type { Database } from "../src/storage/db.js";
 import { createStore } from "../src/store.js";
-import type { CollectionConfig } from "../src/collections.js";
+import type { CollectionConfig } from "../src/config/collections.js";
 
 // =============================================================================
 // Fixtures / helpers
@@ -156,7 +156,7 @@ describe("rebuildFTSForCjkNormalization — bounded source scan", () => {
   test("body scan is bounded (keyset LIMIT pagination), never one unbounded .all()", () => {
     const __filename = fileURLToPath(import.meta.url);
     const ftsIndexSrc = readFileSync(
-      join(dirname(__filename), "..", "src", "fts-index.ts"),
+      join(dirname(__filename), "..", "src", "storage", "fts-index.ts"),
       "utf8"
     );
 
