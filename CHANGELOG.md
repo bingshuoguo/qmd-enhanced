@@ -35,6 +35,10 @@ complete `2.9.0` notes.
   shared runtime.
 - SDK `pathPrefix` filter pushdown across FTS5, `sqlite-vec` KNN, hybrid, and
   structured search (`SearchOptions`, `LexSearchOptions`, `VectorSearchOptions`).
+- SDK custom `metadataExtractor` hook on `StoreOptions` and `store.update()`
+  supporting custom metadata extraction without modifying source Markdown,
+  `{ skip: true }` exclusion/retirement, fallback to `qmd.metadata`, and
+  fingerprint-tracked incremental refresh.
 
 ### Changed
 

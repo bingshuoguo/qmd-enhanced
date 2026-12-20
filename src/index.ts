@@ -37,12 +37,16 @@ export { createCommandProcessor } from "./runtime/processors.js";
 export type { DocumentProcessor, ProcessorInput, ProcessorDocument } from "./runtime/processors.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { requireProcessor } from "./indexing/processor-store.js";
-import type {
-  DocumentMetadata,
-  MetadataScalar,
-  MetadataScalarArray,
-  MetadataValue,
-  MetadataValueType,
+import {
+  snapshotMetadataExtractor,
+  type DocumentMetadata,
+  type MetadataExtractor,
+  type MetadataExtractorInput,
+  type MetadataExtractorResult,
+  type MetadataScalar,
+  type MetadataScalarArray,
+  type MetadataValue,
+  type MetadataValueType,
 } from "./core/metadata.js";
 import {
   parseMetadataFilter,
@@ -199,6 +203,9 @@ export type {
 // Re-export metadata and metadata-filter types shared by every search surface
 export type {
   DocumentMetadata,
+  MetadataExtractor,
+  MetadataExtractorInput,
+  MetadataExtractorResult,
   MetadataScalar,
   MetadataScalarArray,
   MetadataValue,
@@ -419,6 +426,13 @@ export interface StoreOptions {
    * disposing the shared instance. Mutually exclusive with `config.models` / `config.lang`.
    */
   llm?: LlamaCpp;
+  /**
+   * Optional custom metadata extractor applied during `update()`.
+   * Return `{ metadata }` to index custom fields without modifying source Markdown,
+   * `{ skip: true }` to exclude (or retire) a document, or `null`/`undefined` to
+   * fall back to built-in `qmd.metadata` extraction.
+   */
+  metadataExtractor?: MetadataExtractor;
 }
 
 /**
@@ -541,6 +555,7 @@ export interface QMDStore {
   /** Re-index collections by scanning the filesystem */
   update(options?: {
     processors?: Record<string, DocumentProcessor>;
+    metadataExtractor?: MetadataExtractor;
     signal?: AbortSignal;
     collections?: string[];
     onProgress?: (info: UpdateProgress) => void;
@@ -785,9 +800,12 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       ? new CollectionConfigScope({ config: options.config })
       : undefined;
 
-  // Resolve and validate model selection from this store's config before opening
-  // SQLite, so an invalid selection fails without creating a database file on disk.
+  // Resolve and validate model / extractor selection before opening SQLite, so
+  // an invalid configuration fails without creating a database file on disk.
   const configuredConfig: CollectionConfig | undefined = configScope?.load();
+  const defaultMetadataExtractor = options.metadataExtractor
+    ? snapshotMetadataExtractor(options.metadataExtractor)
+    : undefined;
 
   const hasConfiguredModels = Boolean(
     configuredConfig?.lang !== undefined
@@ -1048,6 +1066,9 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
 
     // Indexing — reads collections from SQLite
     update: (updateOpts) => admit("update", async () => {
+      const metadataExtractor = updateOpts?.metadataExtractor
+        ? snapshotMetadataExtractor(updateOpts.metadataExtractor)
+        : defaultMetadataExtractor;
       const collections = getStoreCollections(db);
       const filtered = updateOpts?.collections
         ? collections.filter(c => updateOpts.collections!.includes(c.name))
@@ -1067,6 +1088,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         const result = await reindexCollection(internal, col.path, col.pattern || "**/*.md", col.name, {
           ignorePatterns: col.ignore,
           processor,
+          metadataExtractor,
           signal: updateOpts?.signal,
           onProgress: updateOpts?.onProgress
             ? (info) => updateOpts.onProgress!({ collection: col.name, ...info })

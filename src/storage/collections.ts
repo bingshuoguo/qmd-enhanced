@@ -470,6 +470,12 @@ function moveCollectionNameInIndex(db: Database, oldName: string, newName: strin
   db.prepare(`UPDATE file_sync_state SET collection = ? WHERE collection = ?`).run(newName, oldName);
   renameCollectionId(db, oldName, newName);
   renameProcessorState(db, oldName, newName);
+  // Drop cached custom-extractor signatures so the next update() re-evaluates
+  // documents under the renamed collection name.
+  db.prepare(`DELETE FROM store_config WHERE key IN (?, ?)`).run(
+    `metadata_extractor_sig:${oldName}`,
+    `metadata_extractor_sig:${newName}`,
+  );
 }
 
 /**
@@ -487,6 +493,7 @@ export function removeCollection(db: Database, collectionName: string): { delete
 
     const docResult = db.prepare(`DELETE FROM documents WHERE collection = ?`).run(collectionName);
     db.prepare(`DELETE FROM file_sync_state WHERE collection = ?`).run(collectionName);
+    db.prepare(`DELETE FROM store_config WHERE key = ?`).run(`metadata_extractor_sig:${collectionName}`);
     removeProcessorState(db, collectionName);
 
     const cleanupResult = db.prepare(`

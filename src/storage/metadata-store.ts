@@ -105,11 +105,11 @@ export function syncDocumentMetadata(
   documentId: number,
   content: string,
   path: string,
-  options?: { onlyIfStale?: boolean },
+  options?: { onlyIfStale?: boolean; extraction?: MetadataExtractionResult },
 ): MetadataExtractionResult | null {
   if (options?.onlyIfStale && isDocumentMetadataCurrent(db, documentId)) return null;
 
-  const extraction = extractDocumentMetadata(content, path);
+  const extraction = options?.extraction ?? extractDocumentMetadata(content, path);
   replaceDocumentMetadata(db, documentId, extraction);
   return extraction;
 }
