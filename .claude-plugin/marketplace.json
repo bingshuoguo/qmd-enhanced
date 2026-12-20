@@ -8,7 +8,7 @@
 			"name": "qmd-enhanced",
 			"source": "./skills",
 			"description": "Search and retrieve documents from local markdown files (QMD Enhanced).",
-			"version": "0.1.0",
+			"version": "0.1.1",
 			"author": {
 				"name": "bingshuoguo"
 			},

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 Merges upstream [tobi/qmd](https://github.com/tobi/qmd) `v2.9.0` and the two
 commits after it (`86d2365..335195b`). The `qmde` retrieval pipeline (Soft-MSM
 BM25, v2-VH expansion, Rank Fusion) is kept; see upstream's changelog for the

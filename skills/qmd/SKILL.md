@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires qmde (or qmd) CLI or MCP server. Install via `npm install -g @bingshuoguo/qmde`.
 metadata:
   author: bingshuoguo
-  version: "0.1.0"
+  version: "0.1.1"
 allowed-tools: Bash(qmde:*), Bash(qmd:*), mcp__qmde__*, mcp__qmd__*
 ---
 
