@@ -241,6 +241,17 @@ export function resolveDocumentMetadata(
     return { kind: "index", extraction: extractDocumentMetadata(content, path) };
   }
 
+  if (
+    (typeof rawResult === "object" || typeof rawResult === "function")
+    && "then" in rawResult
+    && typeof rawResult.then === "function"
+  ) {
+    // Neutralize unhandled rejection so a misconfigured async extractor
+    // never crashes the host process.
+    Promise.resolve(rawResult).catch(() => {});
+    return failure("metadataExtractor.extract() must be synchronous (returned a Promise)");
+  }
+
   if (!isPlainObject(rawResult)) {
     return failure("metadataExtractor must return { metadata }, { skip: true }, or null/undefined");
   }
@@ -373,7 +384,9 @@ function normalizeMetadataArray(key: string, rawValues: unknown[]): MetadataScal
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function truncateErrorMessage(message: string): string {

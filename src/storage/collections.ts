@@ -177,6 +177,7 @@ export function upsertStoreCollection(db: Database, name: string, collection: Om
 }
 
 export function deleteStoreCollection(db: Database, name: string): boolean {
+  db.prepare(`DELETE FROM store_config WHERE key = ?`).run(`metadata_extractor_sig:${name}`);
   const result = db.prepare(`DELETE FROM store_collections WHERE name = ?`).run(name);
   return result.changes > 0;
 }
@@ -188,6 +189,10 @@ export function renameStoreCollection(db: Database, oldName: string, newName: st
     throw new Error(`Collection '${newName}' already exists`);
   }
 
+  db.prepare(`DELETE FROM store_config WHERE key IN (?, ?)`).run(
+    `metadata_extractor_sig:${oldName}`,
+    `metadata_extractor_sig:${newName}`,
+  );
   const result = db.prepare(`UPDATE store_collections SET name = ? WHERE name = ?`).run(newName, oldName);
   return result.changes > 0;
 }

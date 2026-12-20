@@ -938,10 +938,15 @@ export class CollectionConfigScope {
     mirror?: ConfigMirror,
     options?: { ignore?: string[] },
   ): void {
+    if (options?.ignore !== undefined) {
+      if (!Array.isArray(options.ignore) || !options.ignore.every((p): p is string => typeof p === "string")) {
+        throw new Error("Collection ignore patterns must be an array of strings");
+      }
+    }
     this.mutateConfig((config) => {
       const existing = config.collections[name];
-      const nextIgnore = options && "ignore" in options
-        ? (options.ignore && options.ignore.length > 0 ? [...options.ignore] : undefined)
+      const nextIgnore = options?.ignore !== undefined
+        ? (options.ignore.length > 0 ? [...options.ignore] : undefined)
         : existing?.ignore;
       config.collections[name] = {
         ...(existing?.includeByDefault === false ? { includeByDefault: false } : {}),

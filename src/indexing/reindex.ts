@@ -249,7 +249,7 @@ export async function reindexCollection(
   }
 ): Promise<ReindexResult> {
   const processor = options?.processor ? snapshotProcessor(options.processor) : undefined;
-  const metadataExtractor = options?.metadataExtractor
+  const metadataExtractor = options?.metadataExtractor !== undefined
     ? snapshotMetadataExtractor(options.metadataExtractor)
     : undefined;
   requireProcessor(store.db, collectionName, !!getStoreCollection(store.db, collectionName)?.processor, processor);
@@ -345,6 +345,7 @@ async function reindexCollectionIn(
 
   const total = files.length;
   let indexed = 0, updated = 0, unchanged = 0, removed = 0, processed = 0, metadataErrors = 0;
+  let hadReadError = false;
   const skippedFiles: ReindexSkippedFile[] = [];
   const seenPaths = new Set<string>();
   const livePaths = new Set(files.map(f => normalizePathSeparators(f)));
@@ -378,6 +379,7 @@ async function reindexCollectionIn(
     try {
       stat = statSync(filepath);
     } catch (err) {
+      hadReadError = true;
       processed++;
       skippedFiles.push({ file: relativeFile, code: fsErrorCode(err) });
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -385,6 +387,7 @@ async function reindexCollectionIn(
     }
 
     if (!stat) {
+      hadReadError = true;
       processed++;
       options?.onProgress?.({ file: relativeFile, current: processed, total });
       continue;
@@ -423,6 +426,7 @@ async function reindexCollectionIn(
     try {
       content = readFileSync(filepath, "utf-8");
     } catch (err) {
+      hadReadError = true;
       processed++;
       skippedFiles.push({ file: relativeFile, code: fsErrorCode(err) });
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -533,7 +537,10 @@ async function reindexCollectionIn(
     }
   }
 
-  if ((metadataExtractor || storedExtractorSig !== undefined) && storedExtractorSig !== currentExtractorSig) {
+  // Only advance the stored extractor signature when every enumerated file was
+  // readable; otherwise a transient stat/read failure during forceMetadataRefresh
+  // would strand stale metadata behind the mtime+size fast path on future runs.
+  if (!hadReadError && (metadataExtractor || storedExtractorSig !== undefined) && storedExtractorSig !== currentExtractorSig) {
     batch.next();
     setMetadataExtractorSignature(db, extractorSigKey, currentExtractorSig);
   }

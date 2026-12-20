@@ -90,14 +90,23 @@ export function compilePathPrefixFilter(
     throw new Error("pathPrefix must be a string");
   }
   const slashNormalized = pathPrefix.replace(/\\/g, "/").replace(/\/+/g, "/");
-  if (slashNormalized.trim().length === 0) return undefined;
+  // Empty, whitespace-only, or whitespace-around-slashes-only (e.g. " / ") is unscoped.
+  if (slashNormalized.trim().replace(/^\/+$/, "").length === 0) return undefined;
+
   const withoutLeading = slashNormalized.replace(/^\/+/, "");
-  if (withoutLeading.length === 0) return undefined;
+  const rawSegments = withoutLeading.split("/");
+  const segments: string[] = [];
+  for (const seg of rawSegments) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      throw new Error("pathPrefix must not contain '..' segments");
+    }
+    segments.push(seg);
+  }
+  if (segments.length === 0) return undefined;
 
-  const directoryOnly = withoutLeading.endsWith("/");
-  const clean = withoutLeading.replace(/\/+$/, "");
-  if (clean.length === 0) return undefined;
-
+  const directoryOnly = withoutLeading.endsWith("/") || withoutLeading.endsWith("/.");
+  const clean = segments.join("/");
   const lower = `${clean}/`;
   const upper = `${clean}0`;
   if (directoryOnly) {

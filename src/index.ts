@@ -803,7 +803,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
   // Resolve and validate model / extractor selection before opening SQLite, so
   // an invalid configuration fails without creating a database file on disk.
   const configuredConfig: CollectionConfig | undefined = configScope?.load();
-  const defaultMetadataExtractor = options.metadataExtractor
+  const defaultMetadataExtractor = options.metadataExtractor !== undefined
     ? snapshotMetadataExtractor(options.metadataExtractor)
     : undefined;
 
@@ -861,8 +861,8 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
   // interleave between the publish and the mirror. A direct row write also
   // invalidates the stored sync hash: the rows and the document the hash
   // certifies must not disagree.
-  const mirrorToDb = (apply: () => boolean | void): ConfigMirror => () => {
-    const changed = apply() === true;
+  const mirrorToDb = (apply: (published: CollectionConfig) => boolean | void): ConfigMirror => (published) => {
+    const changed = apply(published) === true;
     invalidateConfigHash(db);
     return changed;
   };
@@ -973,11 +973,36 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // same config lock. The old order (SQLite first) left a database-only edit
     // behind whenever the config write failed.
     addCollection: (name, opts) => admit("addCollection", async () => {
-      const hasIgnoreOpt = "ignore" in opts;
-      const normalizedIgnore = opts.ignore && opts.ignore.length > 0 ? [...opts.ignore] : undefined;
-      const upsert = (): void => {
+      if (opts.ignore !== undefined) {
+        if (!Array.isArray(opts.ignore) || !opts.ignore.every((p): p is string => typeof p === "string")) {
+          throw new Error("Collection ignore patterns must be an array of strings");
+        }
+      }
+      const ignoreOption = opts.ignore !== undefined ? { ignore: opts.ignore } : undefined;
+      // Write-through goes to this store's config scope only. When backed by a
+      // config scope, mirror the authoritative post-lock Collection directly so
+      // edits published by another process (context/ignore/update/includeByDefault)
+      // are never overwritten by stale SQLite state.
+      if (configScope) {
+        configScope.addCollection(
+          name,
+          opts.path,
+          opts.pattern,
+          mirrorToDb((published) => {
+            const col = published.collections[name];
+            if (!col) return;
+            db.transaction(() => {
+              upsertStoreCollection(db, name, col);
+            }).immediate();
+          }),
+          ignoreOption,
+        );
+      } else {
         db.transaction(() => {
           const existing = getStoreCollection(db, name);
+          const nextIgnore = opts.ignore !== undefined
+            ? (opts.ignore.length > 0 ? [...opts.ignore] : undefined)
+            : existing?.ignore;
           upsertStoreCollection(db, name, {
             ...(existing ? {
               context: existing.context,
@@ -987,21 +1012,9 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
             } : {}),
             path: opts.path,
             pattern: opts.pattern,
-            ignore: hasIgnoreOpt ? normalizedIgnore : existing?.ignore,
+            ignore: nextIgnore,
           });
         }).immediate();
-      };
-      // Write-through goes to this store's config scope only.
-      if (configScope) {
-        configScope.addCollection(
-          name,
-          opts.path,
-          opts.pattern,
-          mirrorToDb(upsert),
-          hasIgnoreOpt ? { ignore: normalizedIgnore } : undefined,
-        );
-      } else {
-        upsert();
       }
     }),
     removeCollection: (name) => admit("removeCollection", async () => {
@@ -1066,7 +1079,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
 
     // Indexing — reads collections from SQLite
     update: (updateOpts) => admit("update", async () => {
-      const metadataExtractor = updateOpts?.metadataExtractor
+      const metadataExtractor = updateOpts?.metadataExtractor !== undefined
         ? snapshotMetadataExtractor(updateOpts.metadataExtractor)
         : defaultMetadataExtractor;
       const collections = getStoreCollections(db);
