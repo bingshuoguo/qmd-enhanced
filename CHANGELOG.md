@@ -29,6 +29,10 @@ complete `2.9.0` notes.
   endpoints. Local models and cache keys are unchanged. Upstream #1014
   (thanks @caseymanos), #1169.
 - SDK search calls accept an `AbortSignal`.
+- SDK shared LLM runtime injection (`createLlm()`, exported `LlamaCpp`, and
+  `StoreOptions.llm`) so multiple isolated SQLite stores in one process can
+  share a single set of loaded models without `store.close()` disposing the
+  shared runtime.
 
 ### Changed
 

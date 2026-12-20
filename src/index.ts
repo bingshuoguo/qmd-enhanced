@@ -25,7 +25,10 @@ import {
 import {
   LlamaCpp,
   withLLMSessionForLlm,
+  type LlamaCppConfig,
 } from "./runtime/llm.js";
+export { LlamaCpp };
+export type { LlamaCppConfig };
 export { RemoteEmbedder } from "./runtime/remote-embed.js";
 export type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
 export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./runtime/jev.js";
@@ -74,10 +77,11 @@ import {
   type ConfigSourceOptions,
   type Collection,
   type CollectionConfig,
+  type ModelsConfig,
   type NamedCollection,
   type ContextMap,
 } from "./config/collections.js";
-import { resolveEmbedModel } from "./core/model-presets.js";
+import { resolveEmbedModel, type LanguagePreset } from "./core/model-presets.js";
 import {
   type DocumentResult,
   type DocumentNotFound,
@@ -183,6 +187,8 @@ export type {
   EmbedResult,
   Collection,
   CollectionConfig,
+  ModelsConfig,
+  LanguagePreset,
   NamedCollection,
   ContextMap,
 };
@@ -333,6 +339,51 @@ export interface ExpandQueryOptions {
 }
 
 /**
+ * Options for constructing a shared LlamaCpp runtime via {@link createLlm}.
+ *
+ * Passing the returned instance to multiple {@link createStore} calls lets
+ * isolated SQLite indexes share one set of loaded GGUF models in a process.
+ */
+export interface SharedLlmOptions {
+  /** Language preset for default embedding model selection ("en" | "zh" | "multi") */
+  lang?: LanguagePreset;
+  /** Per-role model URIs and remote options (same shape as CollectionConfig["models"]) */
+  models?: ModelsConfig;
+  /** Model cache directory override */
+  modelCacheDir?: string;
+  /** Context size for query expansion generation contexts (default: 2048) */
+  expandContextSize?: number;
+  /** Inactivity timeout in ms before unloading idle resources (default: 5 minutes) */
+  inactivityTimeoutMs?: number;
+  /** Whether to dispose loaded models on inactivity (default: true, matching createStore) */
+  disposeModelsOnInactivity?: boolean;
+}
+
+/**
+ * Create a standalone {@link LlamaCpp} instance that can be shared across
+ * multiple {@link QMDStore} instances via `StoreOptions.llm`.
+ *
+ * The caller owns the returned instance's lifecycle: call `await llm.dispose()`
+ * after closing all stores that reference it.
+ */
+export function createLlm(options?: SharedLlmOptions): LlamaCpp {
+  const resolvedEmbedModel = options?.models?.embed !== undefined || options?.lang !== undefined
+    ? resolveEmbedModel(options.models, options.lang)
+    : undefined;
+  return new LlamaCpp({
+    embedModel: resolvedEmbedModel,
+    embedOptions: options?.models?.embedOptions,
+    generateModel: options?.models?.generate,
+    rerankModel: options?.models?.rerank,
+    rerankOptions: options?.models?.rerankOptions,
+    modelCacheDir: options?.modelCacheDir,
+    expandContextSize: options?.expandContextSize,
+    inactivityTimeoutMs: options?.inactivityTimeoutMs ?? 5 * 60 * 1000,
+    disposeModelsOnInactivity: options?.disposeModelsOnInactivity ?? true,
+  });
+}
+
+/**
  * Options for creating a QMD store.
  *
  * Provide `dbPath` and optionally `configPath` (YAML file) or `config` (inline).
@@ -351,6 +402,14 @@ export interface StoreOptions {
   configPath?: string;
   /** Inline collection config owned by this store (mutually exclusive with `configPath`) */
   config?: CollectionConfig;
+  /**
+   * Optional shared LlamaCpp instance managed by the caller (e.g., via {@link createLlm}).
+   *
+   * When provided, this store reuses the caller's LLM runtime instead of creating
+   * its own, and `store.close()` drains this store's in-flight operations without
+   * disposing the shared instance. Mutually exclusive with `config.models` / `config.lang`.
+   */
+  llm?: LlamaCpp;
 }
 
 /**
@@ -717,25 +776,42 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       ? new CollectionConfigScope({ config: options.config })
       : undefined;
 
-  // Resolve model selection from this store's config before opening SQLite, so
-  // an invalid selection fails without creating a database.
+  // Resolve and validate model selection from this store's config before opening
+  // SQLite, so an invalid selection fails without creating a database file on disk.
   const configuredConfig: CollectionConfig | undefined = configScope?.load();
 
-  // Create a per-store LlamaCpp instance — lazy-loads models on first use,
-  // auto-unloads after 5 min inactivity to free VRAM.
-  // Match CLI model resolution so `lang: zh` / `lang: multi` works identically in SDK.
-  const resolvedEmbedModel = configuredConfig?.models?.embed !== undefined || configuredConfig?.lang !== undefined
-    ? resolveEmbedModel(configuredConfig.models, configuredConfig.lang)
-    : undefined;
-  const llm = new LlamaCpp({
-    embedModel: resolvedEmbedModel,
-    embedOptions: configuredConfig?.models?.embedOptions,
-    generateModel: configuredConfig?.models?.generate,
-    rerankModel: configuredConfig?.models?.rerank,
-    rerankOptions: configuredConfig?.models?.rerankOptions,
-    inactivityTimeoutMs: 5 * 60 * 1000,
-    disposeModelsOnInactivity: true,
-  });
+  const hasConfiguredModels = Boolean(
+    configuredConfig?.lang !== undefined
+    || (configuredConfig?.models && Object.values(configuredConfig.models).some(v => v !== undefined))
+  );
+
+  let llm: LlamaCpp;
+  let ownsLlm: boolean;
+  if (options.llm !== undefined) {
+    if (!(options.llm instanceof LlamaCpp)) {
+      throw new Error("StoreOptions.llm must be a LlamaCpp instance (e.g., created with createLlm())");
+    }
+    if (options.llm.lifecycleState === "disposing" || options.llm.lifecycleState === "disposed") {
+      throw new Error("Cannot create store with a disposing or disposed LlamaCpp instance");
+    }
+    if (hasConfiguredModels) {
+      throw new Error(
+        "Cannot combine StoreOptions.llm with config.models or config.lang; " +
+        "configure models on the shared LlamaCpp instance (e.g., via createLlm()) instead",
+      );
+    }
+    llm = options.llm;
+    ownsLlm = false;
+  } else {
+    // Create a per-store LlamaCpp instance — lazy-loads models on first use,
+    // auto-unloads after 5 min inactivity to free VRAM.
+    // Match CLI model resolution so `lang: zh` / `lang: multi` works identically in SDK.
+    llm = createLlm({
+      lang: configuredConfig?.lang,
+      models: configuredConfig?.models,
+    });
+    ownsLlm = true;
+  }
   const internal = createStoreInternal(options.dbPath);
   const db = internal.db;
 
@@ -765,14 +841,17 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
   };
 
   // Teardown runs only after the drain. It attempts every step so one failure
-  // cannot leak the others: native models and contexts first, then the SQLite
-  // connection, then this store's config target.
+  // cannot leak the others: store-owned native models and contexts first, then
+  // the SQLite connection, then this store's config target. A caller-provided
+  // shared `llm` is never disposed by store.close().
   const teardown = async (): Promise<void> => {
     const failures: unknown[] = [];
-    try {
-      await llm.dispose();
-    } catch (error) {
-      failures.push(error);
+    if (ownsLlm) {
+      try {
+        await llm.dispose();
+      } catch (error) {
+        failures.push(error);
+      }
     }
     try {
       internal.close();
