@@ -9,7 +9,13 @@ import { readFileSync, statSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import fastGlob from "fast-glob";
 import { type Database } from "../storage/db.js";
-import { METADATA_EXTRACTION_VERSION } from "../core/metadata.js";
+import {
+  METADATA_EXTRACTION_VERSION,
+  resolveDocumentMetadata,
+  snapshotMetadataExtractor,
+  type MetadataExtractor,
+  type SnapshotMetadataExtractor,
+} from "../core/metadata.js";
 import {
   findOrMigrateLegacyDocument,
   deactivateDocument,
@@ -133,10 +139,31 @@ const UNTRUSTED_SYNC_MTIME = -1;
  */
 export const REINDEX_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
+function getMetadataExtractorSignature(db: Database, key: string): string | undefined {
+  try {
+    const row = db.prepare(`SELECT value FROM store_config WHERE key = ?`).get(key) as { value?: string } | null | undefined;
+    return typeof row?.value === "string" ? row.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function setMetadataExtractorSignature(db: Database, key: string, value: string): void {
+  try {
+    db.prepare(`
+      INSERT INTO store_config (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(key, value);
+  } catch {
+    // Legacy DB without store_config — skip persisting signature
+  }
+}
+
 /**
  * Deactivate a previously indexed file that can no longer be indexed (it
- * became empty or grew past REINDEX_MAX_FILE_SIZE) and drop its sync row, so
- * its old content stops being searchable.
+ * became empty, grew past REINDEX_MAX_FILE_SIZE, or was excluded by a custom
+ * metadataExtractor) and drop its sync row, so its old content stops being
+ * searchable. Returns true when an active document was retired.
  */
 function retireIndexedFile(
   db: Database,
@@ -144,11 +171,12 @@ function retireIndexedFile(
   path: string,
   livePaths: ReadonlySet<string>,
   syncStateMap: Map<string, FileSyncStateRow>,
-): void {
-  if (!findOrMigrateLegacyDocument(db, collectionName, path, livePaths)) return;
+): boolean {
+  if (!findOrMigrateLegacyDocument(db, collectionName, path, livePaths)) return false;
   deactivateDocument(db, collectionName, path);
   deleteFileSyncStateForCollection(db, collectionName, path);
   syncStateMap.delete(path);
+  return true;
 }
 
 
@@ -208,6 +236,7 @@ export async function reindexCollection(
   options?: {
     ignorePatterns?: string[];
     processor?: DocumentProcessor;
+    metadataExtractor?: MetadataExtractor;
     signal?: AbortSignal;
     /**
      * Called synchronously from inside the scan's write-batch transaction.
@@ -220,11 +249,20 @@ export async function reindexCollection(
   }
 ): Promise<ReindexResult> {
   const processor = options?.processor ? snapshotProcessor(options.processor) : undefined;
+  const metadataExtractor = options?.metadataExtractor !== undefined
+    ? snapshotMetadataExtractor(options.metadataExtractor)
+    : undefined;
   requireProcessor(store.db, collectionName, !!getStoreCollection(store.db, collectionName)?.processor, processor);
   return withExclusiveReindex(store.db, async () => {
     const batch = scanWriteBatch(store.db);
     try {
-      const result = await reindexCollectionIn(batch, store, collectionPath, globPattern, collectionName, processor ? { ...options, processor } : options);
+      const result = await reindexCollectionIn(batch, store, collectionPath, globPattern, collectionName, {
+        ignorePatterns: options?.ignorePatterns,
+        signal: options?.signal,
+        onProgress: options?.onProgress,
+        processor,
+        metadataExtractor,
+      });
       batch.commit();
       return result;
     } catch (err) {
@@ -249,6 +287,7 @@ async function reindexCollectionIn(
   options?: {
     ignorePatterns?: string[];
     processor?: DocumentProcessor;
+    metadataExtractor?: SnapshotMetadataExtractor;
     signal?: AbortSignal;
     onProgress?: (info: ReindexProgress) => void;
   }
@@ -305,10 +344,19 @@ async function reindexCollectionIn(
   }
 
   const total = files.length;
-  let indexed = 0, updated = 0, unchanged = 0, processed = 0, metadataErrors = 0;
+  let indexed = 0, updated = 0, unchanged = 0, removed = 0, processed = 0, metadataErrors = 0;
+  let hadReadError = false;
   const skippedFiles: ReindexSkippedFile[] = [];
   const seenPaths = new Set<string>();
   const livePaths = new Set(files.map(f => normalizePathSeparators(f)));
+
+  const metadataExtractor = options?.metadataExtractor;
+  const extractorSigKey = `metadata_extractor_sig:${collectionName}`;
+  const currentExtractorSig = metadataExtractor ? `custom:${metadataExtractor.fingerprint}` : "builtin";
+  const storedExtractorSig = getMetadataExtractorSignature(db, extractorSigKey);
+  const forceMetadataRefresh = storedExtractorSig !== undefined
+    ? storedExtractorSig !== currentExtractorSig
+    : Boolean(metadataExtractor);
 
   // Load file_sync_state for this collection (mtime+size fast-path)
   const syncStateMap = getFileSyncStateMap(db, collectionName);
@@ -331,6 +379,7 @@ async function reindexCollectionIn(
     try {
       stat = statSync(filepath);
     } catch (err) {
+      hadReadError = true;
       processed++;
       skippedFiles.push({ file: relativeFile, code: fsErrorCode(err) });
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -338,6 +387,7 @@ async function reindexCollectionIn(
     }
 
     if (!stat) {
+      hadReadError = true;
       processed++;
       options?.onProgress?.({ file: relativeFile, current: processed, total });
       continue;
@@ -358,10 +408,10 @@ async function reindexCollectionIn(
 
     // Fast-path: stat matches cached sync state — skip read entirely
     const cached = syncStateMap.get(path);
-    // Missing or stale metadata (an index from before the metadata schema, or
-    // an extraction-version bump) needs the content, so such a file is read and
-    // re-extracted through the hash-match branch below.
-    if (cached && cached.mtime_ms === Math.floor(mtimeMs) && cached.size === size && cached.metadata_current) {
+    // Missing or stale metadata (an index from before the metadata schema, an
+    // extraction-version bump, or a changed custom metadataExtractor signature)
+    // needs the content, so such a file is read and re-evaluated below.
+    if (!forceMetadataRefresh && cached && cached.mtime_ms === Math.floor(mtimeMs) && cached.size === size && cached.metadata_current) {
       unchanged++;
       processed++;
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -376,6 +426,7 @@ async function reindexCollectionIn(
     try {
       content = readFileSync(filepath, "utf-8");
     } catch (err) {
+      hadReadError = true;
       processed++;
       skippedFiles.push({ file: relativeFile, code: fsErrorCode(err) });
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -390,6 +441,22 @@ async function reindexCollectionIn(
       continue;
     }
 
+    // Evaluate custom metadataExtractor before indexing so skipped documents
+    // (e.g., superseded/deprecated pages) are excluded or retired cleanly.
+    const resolvedMeta = metadataExtractor
+      ? resolveDocumentMetadata(content, path, collectionName, metadataExtractor)
+      : undefined;
+    if (resolvedMeta?.kind === "skip") {
+      if (retireIndexedFile(db, collectionName, path, livePaths, syncStateMap)) {
+        removed++;
+      }
+      processed++;
+      skippedFiles.push({ file: relativeFile, code: "EXCLUDED_BY_EXTRACTOR" });
+      options?.onProgress?.({ file: relativeFile, current: processed, total });
+      continue;
+    }
+    const precomputedExtraction = resolvedMeta?.kind === "index" ? resolvedMeta.extraction : undefined;
+
     // Synchronous on purpose: hashing is CPU work, and awaiting it here would
     // suspend the scan with this batch's transaction open, letting a concurrent
     // writer (a second scan, an embedding batch) collide with or join it.
@@ -403,10 +470,13 @@ async function reindexCollectionIn(
       processed++;
       // Keep content in memory for metadata sync if needed? For speed, skip metadata sync on hash-match fast-path.
       // Existing behavior for hash-same was to still do metadata backfill; we preserve it by loading documentId from cache.
-      // However we already have content here, so do metadata backfill for hash-match case.
+      // However we already have content here, so do metadata backfill/refresh for hash-match case.
       const existingForMeta = findOrMigrateLegacyDocument(db, collectionName, path, livePaths);
       if (existingForMeta) {
-        const extraction = syncDocumentMetadata(db, existingForMeta.id, content, path, { onlyIfStale: true });
+        const extraction = syncDocumentMetadata(db, existingForMeta.id, content, path, {
+          onlyIfStale: !forceMetadataRefresh,
+          extraction: precomputedExtraction,
+        });
         if (extraction?.error) metadataErrors++;
       }
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -446,8 +516,10 @@ async function reindexCollectionIn(
     upsertFileSyncState(db, collectionName, path, syncMtimeMs, size, hash, documentId);
 
     // Metadata extraction
-    const extraction = syncDocumentMetadata(db, documentId, content, path,
-      contentChanged ? undefined : { onlyIfStale: true });
+    const extraction = syncDocumentMetadata(db, documentId, content, path, {
+      onlyIfStale: !contentChanged && !forceMetadataRefresh,
+      extraction: precomputedExtraction,
+    });
     if (extraction?.error) metadataErrors++;
 
     processed++;
@@ -456,7 +528,6 @@ async function reindexCollectionIn(
 
   // Deactivate documents that no longer exist + cleanup sync_state
   const allActive = getActiveDocumentPaths(db, collectionName);
-  let removed = 0;
   for (const path of allActive) {
     if (!seenPaths.has(path)) {
       batch.next();
@@ -464,6 +535,14 @@ async function reindexCollectionIn(
       deleteFileSyncStateForCollection(db, collectionName, path);
       removed++;
     }
+  }
+
+  // Only advance the stored extractor signature when every enumerated file was
+  // readable; otherwise a transient stat/read failure during forceMetadataRefresh
+  // would strand stale metadata behind the mtime+size fast path on future runs.
+  if (!hadReadError && (metadataExtractor || storedExtractorSig !== undefined) && storedExtractorSig !== currentExtractorSig) {
+    batch.next();
+    setMetadataExtractorSignature(db, extractorSigKey, currentExtractorSig);
   }
 
   batch.commit();

@@ -17,7 +17,7 @@ import {
   resolveCollectionIds,
 } from "../storage/vec-layout.js";
 import { withLazyContentVectorMigration } from "../storage/schema.js";
-import { scopedCollectionNames } from "./fts-search.js";
+import { scopedCollectionNames, compilePathPrefixFilter } from "./fts-search.js";
 import { getEmbeddingFingerprint, formatQueryForEmbedding, formatDocForEmbedding } from "../core/embedding-contract.js";
 import { type ILLMSession, LlamaCpp, getDefaultLlamaCpp } from "../runtime/llm.js";
 import { type SearchResult, getDocid } from "../core/results.js";
@@ -51,15 +51,43 @@ interface VecDocumentMatch {
   distance: number;
 }
 
+interface DocumentScopeSql {
+  sql: string;
+  params: SQLiteValue[];
+  needsMetadataJoin: boolean;
+}
+
 /**
- * A metadata filter as SQL over a `document_metadata dm` join, admitting only
- * documents whose metadata extraction is current and error-free.
+ * Compile optional metadata filter and/or pathPrefix into a single SQL clause
+ * over `documents d` (plus `document_metadata dm` when metadata filtering is
+ * active).
  */
-function compileCurrentMetadataFilter(filter: MetadataFilter): { sql: string; params: SQLiteValue[] } {
-  const compiled = compileMetadataFilter(filter, "d");
+function compileDocumentScopeFilter(
+  filter?: MetadataFilter,
+  pathPrefix?: string,
+): DocumentScopeSql | undefined {
+  const parts: string[] = [];
+  const params: SQLiteValue[] = [];
+  let needsMetadataJoin = false;
+
+  const compiledPath = compilePathPrefixFilter(pathPrefix, "d");
+  if (compiledPath) {
+    parts.push(compiledPath.sql);
+    params.push(...compiledPath.params);
+  }
+
+  if (filter) {
+    const compiled = compileMetadataFilter(filter, "d");
+    parts.push(`dm.extraction_version = ${METADATA_EXTRACTION_VERSION} AND dm.extraction_error IS NULL AND ${compiled.sql}`);
+    params.push(...compiled.params);
+    needsMetadataJoin = true;
+  }
+
+  if (parts.length === 0) return undefined;
   return {
-    sql: `dm.extraction_version = ${METADATA_EXTRACTION_VERSION} AND dm.extraction_error IS NULL AND ${compiled.sql}`,
-    params: compiled.params,
+    sql: parts.join(" AND "),
+    params,
+    needsMetadataJoin,
   };
 }
 
@@ -69,15 +97,15 @@ function compileCurrentMetadataFilter(filter: MetadataFilter): { sql: string; pa
  * inside the scan, so a small collection costs its own rows rather than the
  * whole index and is never crowded out by a larger one (#775, #791, #803). A
  * `rowid IN` restriction is applied inside the scan the same way, so a
- * selective metadata filter gets an exact top-k of its own rows instead of
- * whatever survives a post-filter of a larger top-k. The restriction is the
- * eligibility subquery itself rather than a bound list of rowids, so however
- * many rows a filter admits, none of them is read onto the heap.
+ * selective metadata filter or pathPrefix gets an exact top-k of its own rows
+ * instead of whatever survives a post-filter of a larger top-k. The restriction
+ * is the eligibility subquery itself rather than a bound list of rowids, so
+ * however many rows a scope admits, none of them is read onto the heap.
  */
-function knnVecScanner(db: Database, partitioned: boolean, filter?: MetadataFilter): (embedding: Float32Array, k: number, target: VecScanTarget) => VecMatch[] {
+function knnVecScanner(db: Database, partitioned: boolean, filter?: MetadataFilter, pathPrefix?: string): (embedding: Float32Array, k: number, target: VecScanTarget) => VecMatch[] {
   const conditions = ["embedding MATCH ?", "k = ?"];
   if (partitioned) conditions.push("collection_id = ?");
-  const eligible = filter ? metadataEligibleRowsSql(filter) : undefined;
+  const eligible = scopedEligibleRowsSql(filter, pathPrefix);
   if (eligible) conditions.push(`rowid IN (SELECT vr.id ${eligible.sql}${partitioned ? " AND vr.collection_id = ?" : ""})`);
   const statement = db.prepare(`
     SELECT rowid, distance
@@ -98,37 +126,39 @@ function knnVecScanner(db: Database, partitioned: boolean, filter?: MetadataFilt
 
 /**
  * FROM and WHERE clauses selecting, as `vr`, the vector rows of active
- * documents a metadata filter admits. A row is eligible when any document of
- * its collection that holds the row's content passes the filter.
+ * documents a metadata filter and/or pathPrefix admits. A row is eligible when
+ * any document of its collection that holds the row's content passes the scope.
  */
-function metadataEligibleRowsSql(filter: MetadataFilter): { sql: string; params: SQLiteValue[] } {
-  const current = compileCurrentMetadataFilter(filter);
+function scopedEligibleRowsSql(filter?: MetadataFilter, pathPrefix?: string): { sql: string; params: SQLiteValue[] } | undefined {
+  const scope = compileDocumentScopeFilter(filter, pathPrefix);
+  if (!scope) return undefined;
   return {
     sql: `
       FROM documents d
-      JOIN document_metadata dm ON dm.document_id = d.id
+      ${scope.needsMetadataJoin ? "JOIN document_metadata dm ON dm.document_id = d.id" : ""}
       JOIN ${VEC_COLLECTION_IDS_TABLE} ci ON ci.name = d.collection
       JOIN ${VEC_ROWS_TABLE} vr ON vr.hash = d.hash AND vr.collection_id = ci.id
-      WHERE d.active = 1 AND ${current.sql}`,
-    params: current.params,
+      WHERE d.active = 1 AND ${scope.sql}`,
+    params: scope.params,
   };
 }
 
 /**
  * Ids of the collections holding at least one vector row a metadata filter
- * admits. The filter runs once per document and EXISTS probes for a row, so
- * the cost follows the documents in scope rather than their chunk count.
+ * and/or pathPrefix admits. The filter runs once per document and EXISTS probes
+ * for a row, so the cost follows the documents in scope rather than their chunk count.
  */
-function metadataEligibleCollections(db: Database, filter: MetadataFilter): Set<number> {
-  const current = compileCurrentMetadataFilter(filter);
+function scopedEligibleCollections(db: Database, filter?: MetadataFilter, pathPrefix?: string): Set<number> | undefined {
+  const scope = compileDocumentScopeFilter(filter, pathPrefix);
+  if (!scope) return undefined;
   const rows = db.prepare(`
     SELECT DISTINCT ci.id AS collectionId
     FROM documents d
-    JOIN document_metadata dm ON dm.document_id = d.id
+    ${scope.needsMetadataJoin ? "JOIN document_metadata dm ON dm.document_id = d.id" : ""}
     JOIN ${VEC_COLLECTION_IDS_TABLE} ci ON ci.name = d.collection
-    WHERE d.active = 1 AND ${current.sql}
+    WHERE d.active = 1 AND ${scope.sql}
       AND EXISTS (SELECT 1 FROM ${VEC_ROWS_TABLE} vr WHERE vr.hash = d.hash AND vr.collection_id = ci.id)
-  `).all(...current.params) as { collectionId: number }[];
+  `).all(...scope.params) as { collectionId: number }[];
   return new Set(rows.map(row => row.collectionId));
 }
 
@@ -140,10 +170,10 @@ function metadataEligibleCollections(db: Database, filter: MetadataFilter): Set<
  * left out: one long document can hold every match, and only the final results
  * load theirs.
  */
-function vecDocumentResolver(db: Database, filter?: MetadataFilter): (matches: readonly VecMatch[]) => VecDocumentMatch[] {
-  // Re-apply the filter on the document join: vectors are content-scoped,
+function vecDocumentResolver(db: Database, filter?: MetadataFilter, pathPrefix?: string): (matches: readonly VecMatch[]) => VecDocumentMatch[] {
+  // Re-apply the scope on the document join: vectors are content-scoped,
   // so one hash can belong to both matching and non-matching documents.
-  const current = filter ? compileCurrentMetadataFilter(filter) : undefined;
+  const scope = compileDocumentScopeFilter(filter, pathPrefix);
   const statement = withLazyContentVectorMigration(db, () => db.prepare(`
     SELECT
       vr.id AS rowid,
@@ -160,12 +190,12 @@ function vecDocumentResolver(db: Database, filter?: MetadataFilter): (matches: r
     JOIN documents d ON d.hash = vr.hash AND d.collection = ci.name
     JOIN content ON content.hash = d.hash
     LEFT JOIN document_metadata dm ON dm.document_id = d.id
-    WHERE d.active = 1${current ? ` AND ${current.sql}` : ""}
+    WHERE d.active = 1${scope ? ` AND ${scope.sql}` : ""}
   `));
   return (matches) => {
     if (matches.length === 0) return [];
     const distanceByRowid = new Map(matches.map(r => [r.rowid, r.distance]));
-    const rows = statement.all(rowidList(matches.map(r => r.rowid)), ...(current?.params ?? [])) as Omit<VecDocumentMatch, "distance">[];
+    const rows = statement.all(rowidList(matches.map(r => r.rowid)), ...(scope?.params ?? [])) as Omit<VecDocumentMatch, "distance">[];
     const best = new Map<string, VecDocumentMatch>();
     for (const row of rows) {
       const distance = distanceByRowid.get(row.rowid) ?? 1;
@@ -198,12 +228,12 @@ function nearestVecDocuments(
 }
 
 /** Enforce remote spaces in KNN scope without changing local-to-local compatibility. */
-export function assertRemoteEmbeddingBoundary(db: Database, model: string, collectionName?: string | readonly string[], filter?: MetadataFilter): void {
+export function assertRemoteEmbeddingBoundary(db: Database, model: string, collectionName?: string | readonly string[], filter?: MetadataFilter, pathPrefix?: string): void {
   if (!hasVectorIndex(db)) return;
   const names = scopedCollectionNames(collectionName);
   const ids = names ? Array.from(resolveCollectionIds(db, names).values()) : undefined;
   if (ids?.length === 0) return;
-  const eligible = filter ? metadataEligibleRowsSql(filter) : undefined;
+  const eligible = scopedEligibleRowsSql(filter, pathPrefix);
   const conditions: string[] = [];
   const params: SQLiteValue[] = [];
   if (ids) {
@@ -231,31 +261,31 @@ export function assertRemoteEmbeddingBoundary(db: Database, model: string, colle
   if (foreign) throw new Error("Vector space mismatch; re-embed the selected collections with the configured model");
 }
 
-export async function searchVec(db: Database, query: string, model: string, limit: number = 20, collectionName?: string | readonly string[], session?: ILLMSession, precomputedEmbedding?: number[], llm?: LlamaCpp, filter?: MetadataFilter): Promise<SearchResult[]> {
+export async function searchVec(db: Database, query: string, model: string, limit: number = 20, collectionName?: string | readonly string[], session?: ILLMSession, precomputedEmbedding?: number[], llm?: LlamaCpp, filter?: MetadataFilter, pathPrefix?: string): Promise<SearchResult[]> {
   if (!hasVectorIndex(db)) return [];
   // No read transaction spans HTTP. Fail before paying for a query, then
   // recheck after the await in the SAME snapshot as KNN and document resolution.
-  assertRemoteEmbeddingBoundary(db, model, collectionName, filter);
+  assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix);
   const embedding = precomputedEmbedding ?? await getEmbedding(query, model, true, session, llm);
   if (!embedding) return [];
   session?.signal.throwIfAborted();
 
   return db.transaction(() => {
     if (!hasVectorIndex(db)) return [];
-    assertRemoteEmbeddingBoundary(db, model, collectionName, filter);
-    return searchVecSnapshot(db, embedding, limit, collectionName, filter);
+    assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix);
+    return searchVecSnapshot(db, embedding, limit, collectionName, filter, pathPrefix);
   })();
 }
 
 /** Synchronous reads only; called inside the post-embedding read transaction. */
-function searchVecSnapshot(db: Database, embedding: number[], limit: number, collectionName?: string | readonly string[], filter?: MetadataFilter): SearchResult[] {
+function searchVecSnapshot(db: Database, embedding: number[], limit: number, collectionName?: string | readonly string[], filter?: MetadataFilter, pathPrefix?: string): SearchResult[] {
   const names = scopedCollectionNames(collectionName);
   let collectionIds: number[] | undefined;
   if (names) {
     collectionIds = Array.from(resolveCollectionIds(db, names).values());
     if (collectionIds.length === 0) return [];
   }
-  const eligible = filter ? metadataEligibleCollections(db, filter) : undefined;
+  const eligible = scopedEligibleCollections(db, filter, pathPrefix);
 
   // IMPORTANT: We use a two-step query approach here because sqlite-vec virtual tables
   // hang indefinitely when combined with JOINs in the same query. Do NOT try to
@@ -270,8 +300,8 @@ function searchVecSnapshot(db: Database, embedding: number[], limit: number, col
   const scanned = collectionIds && eligible ? collectionIds.filter(id => eligible.has(id)) : collectionIds;
   const scanTargets: VecScanTarget[] = scanned ? scanned.map(collectionId => ({ collectionId })) : eligible?.size === 0 ? [] : [{}];
   if (scanTargets.length === 0) return [];
-  const scan = knnVecScanner(db, collectionIds !== undefined, filter);
-  const resolve = vecDocumentResolver(db, filter);
+  const scan = knnVecScanner(db, collectionIds !== undefined, filter, pathPrefix);
+  const resolve = vecDocumentResolver(db, filter, pathPrefix);
   const queryVec = new Float32Array(embedding);
   // Bodies are capped at BODY_CAP_CHARS, as in searchFTS, so a large document cannot
   // put its whole text on the heap for each result.

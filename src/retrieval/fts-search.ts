@@ -69,6 +69,58 @@ export function scopedCollectionNames(scope: CollectionScope): string[] | undefi
   return names.length > 0 ? names : undefined;
 }
 
+/**
+ * Compile an optional collection-relative path prefix into a case-sensitive,
+ * index-friendly SQL predicate over `<alias>.path`.
+ *
+ * Uses half-open byte range `path >= prefix + '/' AND path < prefix + '0'`
+ * (`'/'` is 0x2F, `'0'` is 0x30) rather than `LIKE`, so matching is exact and
+ * case-sensitive with no wildcard escaping pitfalls (`%`, `_`, `\`, `*`).
+ *
+ * - `"projA"` matches `"projA"` and `"projA/..."`, never `"projAB/..."` or `"projA-2/..."`.
+ * - `"projA/"` (trailing slash) matches only descendants `"projA/..."`.
+ * - `""` / `"/"` / whitespace-only returns `undefined` (unscoped).
+ */
+export function compilePathPrefixFilter(
+  pathPrefix: string | undefined,
+  alias: string = "d",
+): { sql: string; params: string[] } | undefined {
+  if (pathPrefix === undefined) return undefined;
+  if (typeof pathPrefix !== "string") {
+    throw new Error("pathPrefix must be a string");
+  }
+  const slashNormalized = pathPrefix.replace(/\\/g, "/").replace(/\/+/g, "/");
+  // Empty, whitespace-only, or whitespace-around-slashes-only (e.g. " / ") is unscoped.
+  if (slashNormalized.trim().replace(/^\/+$/, "").length === 0) return undefined;
+
+  const withoutLeading = slashNormalized.replace(/^\/+/, "");
+  const rawSegments = withoutLeading.split("/");
+  const segments: string[] = [];
+  for (const seg of rawSegments) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      throw new Error("pathPrefix must not contain '..' segments");
+    }
+    segments.push(seg);
+  }
+  if (segments.length === 0) return undefined;
+
+  const directoryOnly = withoutLeading.endsWith("/") || withoutLeading.endsWith("/.");
+  const clean = segments.join("/");
+  const lower = `${clean}/`;
+  const upper = `${clean}0`;
+  if (directoryOnly) {
+    return {
+      sql: `(${alias}.path >= ? AND ${alias}.path < ?)`,
+      params: [lower, upper],
+    };
+  }
+  return {
+    sql: `(${alias}.path = ? OR (${alias}.path >= ? AND ${alias}.path < ?))`,
+    params: [clean, lower, upper],
+  };
+}
+
 type RawFtsRow = {
   filepath: string;
   display_path: string;
@@ -85,6 +137,7 @@ function runRawFTSQuery(
   limit: number,
   names: string[] | undefined,
   filter: MetadataFilter | undefined,
+  pathPrefix: string | undefined,
 ): RawFtsRow[] {
   // Use a CTE to force FTS5 to run first, then filter by collection.
   // Without the CTE, SQLite's query planner combines FTS5 MATCH with the
@@ -92,18 +145,19 @@ function runRawFTSQuery(
   // abandon the FTS5 index and fall back to a full scan — turning an 8ms
   // query into a 17-second query on large collections.
   const params: (string | number)[] = [ftsQuery];
+  const compiledPathPrefix = compilePathPrefixFilter(pathPrefix, "d");
 
   // Unscoped, the MATCH is the whole answer: LIMIT inside the CTE lets FTS5
-  // stop at the requested count. Scoped by collection or metadata, the filter
-  // must see the COMPLETE match set — any inner LIMIT (the old `limit * 10`)
-  // returns false-empty results whenever stronger out-of-scope matches fill
-  // the window (#922). MATERIALIZED keeps the planner from flattening the CTE
-  // and folding the filter back into the MATCH. The set is corpus-bounded:
-  // at most one row per matching document.
+  // stop at the requested count. Scoped by collection, metadata, or pathPrefix,
+  // the filter must see the COMPLETE match set — any inner LIMIT (the old
+  // `limit * 10`) returns false-empty results whenever stronger out-of-scope
+  // matches fill the window (#922). MATERIALIZED keeps the planner from
+  // flattening the CTE and folding the filter back into the MATCH. The set is
+  // corpus-bounded: at most one row per matching document.
   // Because the scope sees every match, one query over the whole collection
   // list returns what a query per collection merged by score would (#775):
   // a large collection can no longer crowd the others out of a window.
-  const scoped = Boolean(names || filter);
+  const scoped = Boolean(names || filter || compiledPathPrefix);
 
   let sql = `
     WITH fts_matches AS ${scoped ? "MATERIALIZED " : ""}(
@@ -132,6 +186,11 @@ function runRawFTSQuery(
     params.push(JSON.stringify(names));
   }
 
+  if (compiledPathPrefix) {
+    sql += ` AND ${compiledPathPrefix.sql}`;
+    params.push(...compiledPathPrefix.params);
+  }
+
   if (filter) {
     // Only documents with current, error-free extraction can match — an
     // unprocessed document must not accidentally satisfy `exists: false`.
@@ -153,6 +212,7 @@ export function probeStrongSignalFTS(
   query: string,
   names: string[] | undefined,
   filter: MetadataFilter | undefined,
+  pathPrefix?: string,
 ): { topScore: number; secondScore: number } | null {
   // Use deduplicated positive terms (matching searchFTS) against the published
   // FTS dictionary generation so repeated terms or uncommitted dict edits
@@ -167,7 +227,8 @@ export function probeStrongSignalFTS(
   const andQuery = attachFtsNegatives(parsed.positive.map(t => t.ftsTerm).join(" AND "), parsed.negative);
 
   const params: (string | number)[] = [andQuery];
-  const scoped = Boolean(names || filter);
+  const compiledPathPrefix = compilePathPrefixFilter(pathPrefix, "d");
+  const scoped = Boolean(names || filter || compiledPathPrefix);
 
   let sql = `
     WITH fts_matches AS ${scoped ? "MATERIALIZED " : ""}(
@@ -186,6 +247,11 @@ export function probeStrongSignalFTS(
   if (names) {
     sql += ` AND d.collection IN (SELECT value FROM json_each(?))`;
     params.push(JSON.stringify(names));
+  }
+
+  if (compiledPathPrefix) {
+    sql += ` AND ${compiledPathPrefix.sql}`;
+    params.push(...compiledPathPrefix.params);
   }
 
   if (filter) {
@@ -226,7 +292,14 @@ function materializeFtsResults(db: Database, rows: readonly { row: RawFtsRow; sc
   });
 }
 
-export function searchFTS(db: Database, query: string, limit: number = 20, collectionName?: string | readonly string[], filter?: MetadataFilter): SearchResult[] {
+export function searchFTS(
+  db: Database,
+  query: string,
+  limit: number = 20,
+  collectionName?: string | readonly string[],
+  filter?: MetadataFilter,
+  pathPrefix?: string,
+): SearchResult[] {
   if (limit <= 0) return [];
   const names = scopedCollectionNames(collectionName);
   const dictSnapshot = getPublishedDbZhDictSnapshot(db);
@@ -248,7 +321,7 @@ export function searchFTS(db: Database, query: string, limit: number = 20, colle
   };
 
   const scored = executeFtsScoring(parsed, limit, {
-    runRaw: (ftsQuery, rowLimit) => runRawFTSQuery(db, ftsQuery, rowLimit, names, filter),
+    runRaw: (ftsQuery, rowLimit) => runRawFTSQuery(db, ftsQuery, rowLimit, names, filter, pathPrefix),
     getFullBody,
   });
 

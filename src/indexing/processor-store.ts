@@ -3,7 +3,11 @@ import { resolve, relative, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 import type { Database } from "../storage/db.js";
 import { syncDocumentMetadata } from "../storage/metadata-store.js";
-import { METADATA_EXTRACTION_VERSION } from "../core/metadata.js";
+import {
+  METADATA_EXTRACTION_VERSION,
+  resolveDocumentMetadata,
+  type SnapshotMetadataExtractor,
+} from "../core/metadata.js";
 import {
   executeProcessor,
   processorFingerprint,
@@ -163,6 +167,7 @@ function rollbackSourceSavepoint(db: Database): void {
 async function inspectSource(
   db: Database, collection: string, root: string, source: string,
   processor: Readonly<DocumentProcessor>, signal: AbortSignal | undefined,
+  metadataExtractor?: SnapshotMetadataExtractor,
 ): Promise<SourceVerdict> {
   if (signal?.aborted) return skipped("PROCESSOR_ABORTED");
   let input: SourceInput;
@@ -175,7 +180,10 @@ async function inspectSource(
     return skipped(error instanceof ProcessorFailure ? error.code : "PROCESSOR_READ_FAILED");
   }
   const hash = createHash("sha256").update(input.bytes).digest("hex");
-  const fingerprint = createHash("sha256").update(JSON.stringify([hash, processor.fingerprint, collection, source, 1, 1, METADATA_EXTRACTION_VERSION])).digest("hex");
+  const fingerprintParts = metadataExtractor
+    ? [hash, processor.fingerprint, collection, source, 1, 1, METADATA_EXTRACTION_VERSION, metadataExtractor.fingerprint]
+    : [hash, processor.fingerprint, collection, source, 1, 1, METADATA_EXTRACTION_VERSION];
+  const fingerprint = createHash("sha256").update(JSON.stringify(fingerprintParts)).digest("hex");
   const cached = db.prepare("SELECT fingerprint, output_count FROM processor_sources WHERE collection = ? AND source = ?").get(collection, source) as { fingerprint: string; output_count: number } | undefined;
   const invalid = db.prepare(`SELECT 1 FROM processor_outputs o
     LEFT JOIN documents d ON d.collection = o.collection AND d.path = o.path
@@ -201,13 +209,23 @@ async function inspectSource(
  * throws, which rolls the savepoint back and leaves the batch to discard its
  * earlier writes.
  */
-function publishSource(db: Database, collection: string, source: string, verdict: PublishableSource): SourceCounts {
+function publishSource(
+  db: Database,
+  collection: string,
+  source: string,
+  verdict: PublishableSource,
+  metadataExtractor?: SnapshotMetadataExtractor,
+): SourceCounts {
   return withSourceSavepoint(db, () => {
     const counts: SourceCounts = { indexed: 0, updated: 0, unchanged: 0, removed: 0, metadataErrors: 0 };
     const previous = outputs(db, collection, source);
     const next = new Set<string>();
     for (const doc of verdict.documents) {
       const path = `${source}/${doc.key}`;
+      const resolvedMeta = metadataExtractor
+        ? resolveDocumentMetadata(doc.markdown, path, collection, metadataExtractor)
+        : undefined;
+      if (resolvedMeta?.kind === "skip") continue;
       next.add(path);
       const ownership = ownershipOf(db, collection, source, path);
       if (ownership.kind === "foreign") throw new Error("Processor ownership changed during publication");
@@ -235,7 +253,9 @@ function publishSource(db: Database, collection: string, source: string, verdict
           counts.updated++;
         } else counts.unchanged++;
       }
-      const extraction = syncDocumentMetadata(db, id, doc.markdown, path);
+      const extraction = syncDocumentMetadata(db, id, doc.markdown, path, {
+        extraction: resolvedMeta?.kind === "index" ? resolvedMeta.extraction : undefined,
+      });
       if (extraction?.error) counts.metadataErrors++;
       db.prepare(`INSERT INTO processor_outputs(collection, source, path, hash) VALUES (?, ?, ?, ?)
         ON CONFLICT(collection, path) DO UPDATE SET hash = excluded.hash, current = 1`).run(collection, source, path, hash);
@@ -252,7 +272,7 @@ function publishSource(db: Database, collection: string, source: string, verdict
     if (raw) { deactivateDocument(db, collection, source); counts.removed++; }
     db.prepare("DELETE FROM file_sync_state WHERE collection = ? AND relative_path = ?").run(collection, source);
     db.prepare(`INSERT INTO processor_sources(collection, source, fingerprint, output_count) VALUES (?, ?, ?, ?)
-      ON CONFLICT(collection, source) DO UPDATE SET fingerprint = excluded.fingerprint, output_count = excluded.output_count`).run(collection, source, verdict.fingerprint, verdict.documents.length);
+      ON CONFLICT(collection, source) DO UPDATE SET fingerprint = excluded.fingerprint, output_count = excluded.output_count`).run(collection, source, verdict.fingerprint, next.size);
     return counts;
   });
 }
@@ -278,7 +298,7 @@ function retireSource(db: Database, collection: string, source: string): number 
 export async function reindexProcessedFiles(
   db: Database, batch: ReturnType<typeof scanWriteBatch>, root: string, collection: string,
   files: string[], processor: DocumentProcessor,
-  options?: { signal?: AbortSignal; onProgress?: (info: ReindexProgress) => void },
+  options?: { signal?: AbortSignal; metadataExtractor?: SnapshotMetadataExtractor; onProgress?: (info: ReindexProgress) => void },
 ): Promise<ReindexResult> {
   const owned = snapshotProcessor(processor);
   const result: ReindexResult = { indexed: 0, updated: 0, unchanged: 0, removed: 0, orphanedCleaned: 0, skipped: 0, skippedFiles: [], metadataErrors: 0 };
@@ -309,7 +329,7 @@ export async function reindexProcessedFiles(
     seen.add(source);
     // Never hold a writer transaction while reading or awaiting external code.
     batch.commit();
-    const verdict = await inspectSource(db, collection, root, source, owned, options?.signal);
+    const verdict = await inspectSource(db, collection, root, source, owned, options?.signal, options?.metadataExtractor);
     if (verdict.kind === "skipped") { advance(source, verdict.code); continue; }
     if (verdict.kind === "reused") {
       result.unchanged += verdict.unchanged;
@@ -324,7 +344,7 @@ export async function reindexProcessedFiles(
       continue;
     }
     batch.next();
-    const counts = publishSource(db, collection, source, verdict);
+    const counts = publishSource(db, collection, source, verdict, options?.metadataExtractor);
     for (const key of ["indexed", "updated", "unchanged", "removed", "metadataErrors"] as const) result[key] += counts[key];
     advance(source);
   }

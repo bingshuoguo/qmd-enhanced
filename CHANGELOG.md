@@ -29,6 +29,16 @@ complete `2.9.0` notes.
   endpoints. Local models and cache keys are unchanged. Upstream #1014
   (thanks @caseymanos), #1169.
 - SDK search calls accept an `AbortSignal`.
+- SDK shared LLM runtime injection (`createLlm()`, exported `LlamaCpp`, and
+  `StoreOptions.llm`) so multiple isolated SQLite stores in one process can
+  share a single set of loaded models without `store.close()` disposing the
+  shared runtime.
+- SDK `pathPrefix` filter pushdown across FTS5, `sqlite-vec` KNN, hybrid, and
+  structured search (`SearchOptions`, `LexSearchOptions`, `VectorSearchOptions`).
+- SDK custom `metadataExtractor` hook on `StoreOptions` and `store.update()`
+  supporting custom metadata extraction without modifying source Markdown,
+  `{ skip: true }` exclusion/retirement, fallback to `qmd.metadata`, and
+  fingerprint-tracked incremental refresh.
 
 ### Changed
 
@@ -65,6 +75,9 @@ complete `2.9.0` notes.
 - Bound MCP shutdown to a five-second grace period, stream MCP event responses,
   cancel requests when clients disconnect, and coordinate daemon PID-file
   claims between concurrent starters.
+- Persist and propagate `ignore` patterns (and preserve existing collection
+  context/settings) through `CollectionConfigScope.addCollection()` and SDK
+  `store.addCollection()`.
 - Security: MCP stdio and HTTP startup enforce project-local config trust
   before selecting models.
 - Cache `choice`-style remote rerank scores per ordered candidate list. They

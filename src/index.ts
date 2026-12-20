@@ -25,7 +25,10 @@ import {
 import {
   LlamaCpp,
   withLLMSessionForLlm,
+  type LlamaCppConfig,
 } from "./runtime/llm.js";
+export { LlamaCpp };
+export type { LlamaCppConfig };
 export { RemoteEmbedder } from "./runtime/remote-embed.js";
 export type { RemoteEmbedOptions } from "./runtime/remote-embed.js";
 export { JevReranker, isRemoteRerankModel, parseDecisionModelUri } from "./runtime/jev.js";
@@ -34,12 +37,16 @@ export { createCommandProcessor } from "./runtime/processors.js";
 export type { DocumentProcessor, ProcessorInput, ProcessorDocument } from "./runtime/processors.js";
 import { snapshotProcessor, type DocumentProcessor } from "./runtime/processors.js";
 import { requireProcessor } from "./indexing/processor-store.js";
-import type {
-  DocumentMetadata,
-  MetadataScalar,
-  MetadataScalarArray,
-  MetadataValue,
-  MetadataValueType,
+import {
+  snapshotMetadataExtractor,
+  type DocumentMetadata,
+  type MetadataExtractor,
+  type MetadataExtractorInput,
+  type MetadataExtractorResult,
+  type MetadataScalar,
+  type MetadataScalarArray,
+  type MetadataValue,
+  type MetadataValueType,
 } from "./core/metadata.js";
 import {
   parseMetadataFilter,
@@ -74,10 +81,11 @@ import {
   type ConfigSourceOptions,
   type Collection,
   type CollectionConfig,
+  type ModelsConfig,
   type NamedCollection,
   type ContextMap,
 } from "./config/collections.js";
-import { resolveEmbedModel } from "./core/model-presets.js";
+import { resolveEmbedModel, type LanguagePreset } from "./core/model-presets.js";
 import {
   type DocumentResult,
   type DocumentNotFound,
@@ -150,6 +158,9 @@ import {
   addLineNumbers,
 } from "./retrieval/snippet.js";
 import {
+  compilePathPrefixFilter,
+} from "./retrieval/fts-search.js";
+import {
   hybridQuery,
   structuredSearch,
   type HybridQueryResult,
@@ -183,6 +194,8 @@ export type {
   EmbedResult,
   Collection,
   CollectionConfig,
+  ModelsConfig,
+  LanguagePreset,
   NamedCollection,
   ContextMap,
 };
@@ -190,6 +203,9 @@ export type {
 // Re-export metadata and metadata-filter types shared by every search surface
 export type {
   DocumentMetadata,
+  MetadataExtractor,
+  MetadataExtractorInput,
+  MetadataExtractorResult,
   MetadataScalar,
   MetadataScalarArray,
   MetadataValue,
@@ -286,6 +302,8 @@ export interface SearchOptions {
   collections?: string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
   /** Max results (default: 10) */
   limit?: number;
   /** Max candidates to rerank (default: 40) */
@@ -306,6 +324,8 @@ export interface LexSearchOptions {
   collection?: string | string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
 }
 
 /**
@@ -317,6 +337,8 @@ export interface VectorSearchOptions {
   collection?: string | string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
 }
 
 /**
@@ -330,6 +352,51 @@ export interface ExpandQueryOptions {
    * snippet selection.
    */
   intent?: string;
+}
+
+/**
+ * Options for constructing a shared LlamaCpp runtime via {@link createLlm}.
+ *
+ * Passing the returned instance to multiple {@link createStore} calls lets
+ * isolated SQLite indexes share one set of loaded GGUF models in a process.
+ */
+export interface SharedLlmOptions {
+  /** Language preset for default embedding model selection ("en" | "zh" | "multi") */
+  lang?: LanguagePreset;
+  /** Per-role model URIs and remote options (same shape as CollectionConfig["models"]) */
+  models?: ModelsConfig;
+  /** Model cache directory override */
+  modelCacheDir?: string;
+  /** Context size for query expansion generation contexts (default: 2048) */
+  expandContextSize?: number;
+  /** Inactivity timeout in ms before unloading idle resources (default: 5 minutes) */
+  inactivityTimeoutMs?: number;
+  /** Whether to dispose loaded models on inactivity (default: true, matching createStore) */
+  disposeModelsOnInactivity?: boolean;
+}
+
+/**
+ * Create a standalone {@link LlamaCpp} instance that can be shared across
+ * multiple {@link QMDStore} instances via `StoreOptions.llm`.
+ *
+ * The caller owns the returned instance's lifecycle: call `await llm.dispose()`
+ * after closing all stores that reference it.
+ */
+export function createLlm(options?: SharedLlmOptions): LlamaCpp {
+  const resolvedEmbedModel = options?.models?.embed !== undefined || options?.lang !== undefined
+    ? resolveEmbedModel(options.models, options.lang)
+    : undefined;
+  return new LlamaCpp({
+    embedModel: resolvedEmbedModel,
+    embedOptions: options?.models?.embedOptions,
+    generateModel: options?.models?.generate,
+    rerankModel: options?.models?.rerank,
+    rerankOptions: options?.models?.rerankOptions,
+    modelCacheDir: options?.modelCacheDir,
+    expandContextSize: options?.expandContextSize,
+    inactivityTimeoutMs: options?.inactivityTimeoutMs ?? 5 * 60 * 1000,
+    disposeModelsOnInactivity: options?.disposeModelsOnInactivity ?? true,
+  });
 }
 
 /**
@@ -351,6 +418,21 @@ export interface StoreOptions {
   configPath?: string;
   /** Inline collection config owned by this store (mutually exclusive with `configPath`) */
   config?: CollectionConfig;
+  /**
+   * Optional shared LlamaCpp instance managed by the caller (e.g., via {@link createLlm}).
+   *
+   * When provided, this store reuses the caller's LLM runtime instead of creating
+   * its own, and `store.close()` drains this store's in-flight operations without
+   * disposing the shared instance. Mutually exclusive with `config.models` / `config.lang`.
+   */
+  llm?: LlamaCpp;
+  /**
+   * Optional custom metadata extractor applied during `update()`.
+   * Return `{ metadata }` to index custom fields without modifying source Markdown,
+   * `{ skip: true }` to exclude (or retire) a document, or `null`/`undefined` to
+   * fall back to built-in `qmd.metadata` extraction.
+   */
+  metadataExtractor?: MetadataExtractor;
 }
 
 /**
@@ -473,6 +555,7 @@ export interface QMDStore {
   /** Re-index collections by scanning the filesystem */
   update(options?: {
     processors?: Record<string, DocumentProcessor>;
+    metadataExtractor?: MetadataExtractor;
     signal?: AbortSignal;
     collections?: string[];
     onProgress?: (info: UpdateProgress) => void;
@@ -717,25 +800,45 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       ? new CollectionConfigScope({ config: options.config })
       : undefined;
 
-  // Resolve model selection from this store's config before opening SQLite, so
-  // an invalid selection fails without creating a database.
+  // Resolve and validate model / extractor selection before opening SQLite, so
+  // an invalid configuration fails without creating a database file on disk.
   const configuredConfig: CollectionConfig | undefined = configScope?.load();
-
-  // Create a per-store LlamaCpp instance — lazy-loads models on first use,
-  // auto-unloads after 5 min inactivity to free VRAM.
-  // Match CLI model resolution so `lang: zh` / `lang: multi` works identically in SDK.
-  const resolvedEmbedModel = configuredConfig?.models?.embed !== undefined || configuredConfig?.lang !== undefined
-    ? resolveEmbedModel(configuredConfig.models, configuredConfig.lang)
+  const defaultMetadataExtractor = options.metadataExtractor !== undefined
+    ? snapshotMetadataExtractor(options.metadataExtractor)
     : undefined;
-  const llm = new LlamaCpp({
-    embedModel: resolvedEmbedModel,
-    embedOptions: configuredConfig?.models?.embedOptions,
-    generateModel: configuredConfig?.models?.generate,
-    rerankModel: configuredConfig?.models?.rerank,
-    rerankOptions: configuredConfig?.models?.rerankOptions,
-    inactivityTimeoutMs: 5 * 60 * 1000,
-    disposeModelsOnInactivity: true,
-  });
+
+  const hasConfiguredModels = Boolean(
+    configuredConfig?.lang !== undefined
+    || (configuredConfig?.models && Object.values(configuredConfig.models).some(v => v !== undefined))
+  );
+
+  let llm: LlamaCpp;
+  let ownsLlm: boolean;
+  if (options.llm !== undefined) {
+    if (!(options.llm instanceof LlamaCpp)) {
+      throw new Error("StoreOptions.llm must be a LlamaCpp instance (e.g., created with createLlm())");
+    }
+    if (options.llm.lifecycleState === "disposing" || options.llm.lifecycleState === "disposed") {
+      throw new Error("Cannot create store with a disposing or disposed LlamaCpp instance");
+    }
+    if (hasConfiguredModels) {
+      throw new Error(
+        "Cannot combine StoreOptions.llm with config.models or config.lang; " +
+        "configure models on the shared LlamaCpp instance (e.g., via createLlm()) instead",
+      );
+    }
+    llm = options.llm;
+    ownsLlm = false;
+  } else {
+    // Create a per-store LlamaCpp instance — lazy-loads models on first use,
+    // auto-unloads after 5 min inactivity to free VRAM.
+    // Match CLI model resolution so `lang: zh` / `lang: multi` works identically in SDK.
+    llm = createLlm({
+      lang: configuredConfig?.lang,
+      models: configuredConfig?.models,
+    });
+    ownsLlm = true;
+  }
   const internal = createStoreInternal(options.dbPath);
   const db = internal.db;
 
@@ -758,21 +861,24 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
   // interleave between the publish and the mirror. A direct row write also
   // invalidates the stored sync hash: the rows and the document the hash
   // certifies must not disagree.
-  const mirrorToDb = (apply: () => boolean | void): ConfigMirror => () => {
-    const changed = apply() === true;
+  const mirrorToDb = (apply: (published: CollectionConfig) => boolean | void): ConfigMirror => (published) => {
+    const changed = apply(published) === true;
     invalidateConfigHash(db);
     return changed;
   };
 
   // Teardown runs only after the drain. It attempts every step so one failure
-  // cannot leak the others: native models and contexts first, then the SQLite
-  // connection, then this store's config target.
+  // cannot leak the others: store-owned native models and contexts first, then
+  // the SQLite connection, then this store's config target. A caller-provided
+  // shared `llm` is never disposed by store.close().
   const teardown = async (): Promise<void> => {
     const failures: unknown[] = [];
-    try {
-      await llm.dispose();
-    } catch (error) {
-      failures.push(error);
+    if (ownsLlm) {
+      try {
+        await llm.dispose();
+      } catch (error) {
+        failures.push(error);
+      }
     }
     try {
       internal.close();
@@ -807,6 +913,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       // protect plain-JS callers or deserialized input. Apply the same bounded,
       // strict validation used by CLI, MCP, and HTTP before compiling SQL.
       const filter = opts.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
+      if (opts.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
 
       if (opts.queries) {
         // Pre-expanded queries — use structuredSearch
@@ -814,6 +921,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
           signal: opts.signal,
           collections: collections.length > 0 ? collections : undefined,
           filter,
+          pathPrefix: opts.pathPrefix,
           limit: opts.limit,
           minScore: opts.minScore,
           explain: opts.explain,
@@ -829,6 +937,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         signal: opts.signal,
         collection: collections.length > 0 ? collections : undefined,
         filter,
+        pathPrefix: opts.pathPrefix,
         limit: opts.limit,
         minScore: opts.minScore,
         explain: opts.explain,
@@ -840,12 +949,14 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     }),
     searchLex: (q, opts) => admit("searchLex", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
-      return internal.searchFTS(q, opts?.limit, opts?.collection, filter);
+      if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
+      return internal.searchFTS(q, opts?.limit, opts?.collection, filter, opts?.pathPrefix);
     }),
     searchVector: (q, opts) => admit("searchVector", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
+      if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
       return withLLMSessionForLlm(llm, session =>
-        internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, filter),
+        internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, filter, opts?.pathPrefix),
         { signal: opts?.signal, name: "searchVector" });
     }),
     expandQuery: (q) => admit("expandQuery", async () => internal.expandQuery(q)),
@@ -862,14 +973,49 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // same config lock. The old order (SQLite first) left a database-only edit
     // behind whenever the config write failed.
     addCollection: (name, opts) => admit("addCollection", async () => {
-      const upsert = (): void => {
+      if (opts.ignore !== undefined) {
+        if (!Array.isArray(opts.ignore) || !opts.ignore.every((p): p is string => typeof p === "string")) {
+          throw new Error("Collection ignore patterns must be an array of strings");
+        }
+      }
+      const ignoreOption = opts.ignore !== undefined ? { ignore: opts.ignore } : undefined;
+      // Write-through goes to this store's config scope only. When backed by a
+      // config scope, mirror the authoritative post-lock Collection directly so
+      // edits published by another process (context/ignore/update/includeByDefault)
+      // are never overwritten by stale SQLite state.
+      if (configScope) {
+        configScope.addCollection(
+          name,
+          opts.path,
+          opts.pattern,
+          mirrorToDb((published) => {
+            const col = published.collections[name];
+            if (!col) return;
+            db.transaction(() => {
+              upsertStoreCollection(db, name, col);
+            }).immediate();
+          }),
+          ignoreOption,
+        );
+      } else {
         db.transaction(() => {
-          upsertStoreCollection(db, name, { path: opts.path, pattern: opts.pattern, ignore: opts.ignore });
+          const existing = getStoreCollection(db, name);
+          const nextIgnore = opts.ignore !== undefined
+            ? (opts.ignore.length > 0 ? [...opts.ignore] : undefined)
+            : existing?.ignore;
+          upsertStoreCollection(db, name, {
+            ...(existing ? {
+              context: existing.context,
+              includeByDefault: existing.includeByDefault,
+              update: existing.update,
+              processor: existing.processor,
+            } : {}),
+            path: opts.path,
+            pattern: opts.pattern,
+            ignore: nextIgnore,
+          });
         }).immediate();
-      };
-      // Write-through goes to this store's config scope only.
-      if (configScope) configScope.addCollection(name, opts.path, opts.pattern, mirrorToDb(upsert));
-      else upsert();
+      }
     }),
     removeCollection: (name) => admit("removeCollection", async () => {
       const removeFromDb = (): boolean => {
@@ -933,6 +1079,9 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
 
     // Indexing — reads collections from SQLite
     update: (updateOpts) => admit("update", async () => {
+      const metadataExtractor = updateOpts?.metadataExtractor !== undefined
+        ? snapshotMetadataExtractor(updateOpts.metadataExtractor)
+        : defaultMetadataExtractor;
       const collections = getStoreCollections(db);
       const filtered = updateOpts?.collections
         ? collections.filter(c => updateOpts.collections!.includes(c.name))
@@ -952,6 +1101,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         const result = await reindexCollection(internal, col.path, col.pattern || "**/*.md", col.name, {
           ignorePatterns: col.ignore,
           processor,
+          metadataExtractor,
           signal: updateOpts?.signal,
           onProgress: updateOpts?.onProgress
             ? (info) => updateOpts.onProgress!({ collection: col.name, ...info })

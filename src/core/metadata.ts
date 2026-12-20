@@ -54,6 +54,57 @@ export interface MetadataExtractionResult {
   extractionVersion: number;
 }
 
+/** Input passed to a custom `MetadataExtractor`. */
+export interface MetadataExtractorInput {
+  /** Collection name containing this document */
+  collection: string;
+  /** Normalized POSIX path relative to the collection root */
+  path: string;
+  /** Full UTF-8 document content */
+  content: string;
+}
+
+/**
+ * Outcome returned by a custom `MetadataExtractor`:
+ * - `{ skip: true }` excludes the document from indexing (and retires it if previously indexed).
+ * - `{ metadata: ... }` validates and persists the returned metadata in place of `qmd.metadata`.
+ */
+export type MetadataExtractorResult =
+  | { readonly skip: true }
+  | { readonly metadata: DocumentMetadata; readonly skip?: false };
+
+/**
+ * Custom metadata extractor hook for SDK `createStore()` / `store.update()`.
+ *
+ * Allows callers to derive filterable metadata from arbitrary frontmatter
+ * schemas or file paths — and optionally exclude inactive/stub documents —
+ * without modifying source Markdown files on disk.
+ */
+export interface MetadataExtractor {
+  /**
+   * Stable version/fingerprint identifying this extractor's logic.
+   * Change this value whenever extraction or skip rules change so `update()`
+   * re-evaluates unchanged files instead of trusting the mtime+size fast path.
+   * Defaults to `"default"`.
+   */
+  fingerprint?: string;
+  /**
+   * Extract metadata for a document, return `{ skip: true }` to exclude it, or
+   * return `null` / `undefined` to fall back to default `qmd.metadata` parsing.
+   */
+  extract(input: MetadataExtractorInput): MetadataExtractorResult | null | undefined;
+}
+
+/** Validated, frozen snapshot of a custom `MetadataExtractor`. */
+export interface SnapshotMetadataExtractor {
+  readonly fingerprint: string;
+  extract(input: MetadataExtractorInput): MetadataExtractorResult | null | undefined;
+}
+
+export type ResolvedDocumentMetadata =
+  | { readonly kind: "skip" }
+  | { readonly kind: "index"; readonly extraction: MetadataExtractionResult };
+
 // =============================================================================
 // Limits
 // =============================================================================
@@ -132,6 +183,100 @@ export function extractDocumentMetadata(content: string, path: string): Metadata
 
   try {
     return success(normalizeMetadata(rawMetadata));
+  } catch (err) {
+    return failure(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/**
+ * Validate and freeze a caller-provided `MetadataExtractor` before indexing starts.
+ */
+export function snapshotMetadataExtractor(extractor: MetadataExtractor): SnapshotMetadataExtractor {
+  if (!extractor || typeof extractor !== "object" || typeof extractor.extract !== "function") {
+    throw new Error("Invalid metadataExtractor: expected an object with an extract() function");
+  }
+  const rawFingerprint = extractor.fingerprint ?? "default";
+  // eslint-disable-next-line no-control-regex
+  if (typeof rawFingerprint !== "string" || !rawFingerprint.trim() || rawFingerprint.length > 4096 || /[\u0000-\u001f\u007f]/.test(rawFingerprint)) {
+    throw new Error("Invalid metadataExtractor.fingerprint: expected a non-empty string up to 4096 chars without control characters");
+  }
+  return Object.freeze({
+    fingerprint: rawFingerprint,
+    extract: extractor.extract.bind(extractor),
+  });
+}
+
+/**
+ * Evaluate document metadata through an optional custom extractor, falling back
+ * to built-in `qmd.metadata` extraction when no extractor is supplied or when
+ * the extractor returns `null` / `undefined`. Never throws.
+ */
+export function resolveDocumentMetadata(
+  content: string,
+  path: string,
+  collection: string,
+  extractor?: SnapshotMetadataExtractor,
+): ResolvedDocumentMetadata {
+  if (!extractor) {
+    return { kind: "index", extraction: extractDocumentMetadata(content, path) };
+  }
+
+  const failure = (message: string): ResolvedDocumentMetadata => ({
+    kind: "index",
+    extraction: {
+      metadata: {},
+      error: truncateErrorMessage(message),
+      extractionVersion: METADATA_EXTRACTION_VERSION,
+    },
+  });
+
+  let rawResult: unknown;
+  try {
+    rawResult = extractor.extract({ collection, path, content });
+  } catch (err) {
+    return failure(`metadataExtractor failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  if (rawResult === null || rawResult === undefined) {
+    return { kind: "index", extraction: extractDocumentMetadata(content, path) };
+  }
+
+  if (
+    (typeof rawResult === "object" || typeof rawResult === "function")
+    && "then" in rawResult
+    && typeof rawResult.then === "function"
+  ) {
+    // Neutralize unhandled rejection so a misconfigured async extractor
+    // never crashes the host process.
+    Promise.resolve(rawResult).catch(() => {});
+    return failure("metadataExtractor.extract() must be synchronous (returned a Promise)");
+  }
+
+  if (!isPlainObject(rawResult)) {
+    return failure("metadataExtractor must return { metadata }, { skip: true }, or null/undefined");
+  }
+
+  if (rawResult["skip"] === true) {
+    return { kind: "skip" };
+  }
+
+  if (rawResult["skip"] !== undefined && rawResult["skip"] !== false) {
+    return failure("metadataExtractor 'skip' must be a boolean");
+  }
+
+  const rawMetadata = rawResult["metadata"];
+  if (!isPlainObject(rawMetadata)) {
+    return failure("metadataExtractor must return { metadata: object } or { skip: true }");
+  }
+
+  try {
+    return {
+      kind: "index",
+      extraction: {
+        metadata: normalizeMetadata(rawMetadata),
+        extractionVersion: METADATA_EXTRACTION_VERSION,
+      },
+    };
   } catch (err) {
     return failure(err instanceof Error ? err.message : String(err));
   }
@@ -239,7 +384,9 @@ function normalizeMetadataArray(key: string, rawValues: unknown[]): MetadataScal
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function truncateErrorMessage(message: string): string {
