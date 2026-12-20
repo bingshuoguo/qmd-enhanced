@@ -65,6 +65,9 @@ complete `2.9.0` notes.
 - Bound MCP shutdown to a five-second grace period, stream MCP event responses,
   cancel requests when clients disconnect, and coordinate daemon PID-file
   claims between concurrent starters.
+- Persist and propagate `ignore` patterns (and preserve existing collection
+  context/settings) through `CollectionConfigScope.addCollection()` and SDK
+  `store.addCollection()`.
 - Security: MCP stdio and HTTP startup enforce project-local config trust
   before selecting models.
 - Cache `choice`-style remote rerank scores per ordered candidate list. They

@@ -862,14 +862,36 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // same config lock. The old order (SQLite first) left a database-only edit
     // behind whenever the config write failed.
     addCollection: (name, opts) => admit("addCollection", async () => {
+      const hasIgnoreOpt = "ignore" in opts;
+      const normalizedIgnore = opts.ignore && opts.ignore.length > 0 ? [...opts.ignore] : undefined;
       const upsert = (): void => {
         db.transaction(() => {
-          upsertStoreCollection(db, name, { path: opts.path, pattern: opts.pattern, ignore: opts.ignore });
+          const existing = getStoreCollection(db, name);
+          upsertStoreCollection(db, name, {
+            ...(existing ? {
+              context: existing.context,
+              includeByDefault: existing.includeByDefault,
+              update: existing.update,
+              processor: existing.processor,
+            } : {}),
+            path: opts.path,
+            pattern: opts.pattern,
+            ignore: hasIgnoreOpt ? normalizedIgnore : existing?.ignore,
+          });
         }).immediate();
       };
       // Write-through goes to this store's config scope only.
-      if (configScope) configScope.addCollection(name, opts.path, opts.pattern, mirrorToDb(upsert));
-      else upsert();
+      if (configScope) {
+        configScope.addCollection(
+          name,
+          opts.path,
+          opts.pattern,
+          mirrorToDb(upsert),
+          hasIgnoreOpt ? { ignore: normalizedIgnore } : undefined,
+        );
+      } else {
+        upsert();
+      }
     }),
     removeCollection: (name) => admit("removeCollection", async () => {
       const removeFromDb = (): boolean => {

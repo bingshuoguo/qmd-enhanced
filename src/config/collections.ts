@@ -925,7 +925,7 @@ export class CollectionConfigScope {
   }
 
   /**
-   * Add or update a collection, preserving its existing context.
+   * Add or update a collection, preserving its existing context and settings.
    *
    * `mirror` (see {@link ConfigMirror}) runs after the publish, under the same
    * lock, so a caller that keeps its own copy of the configuration in SQLite
@@ -936,12 +936,21 @@ export class CollectionConfigScope {
     path: string,
     pattern: string = "**/*.md",
     mirror?: ConfigMirror,
+    options?: { ignore?: string[] },
   ): void {
     this.mutateConfig((config) => {
+      const existing = config.collections[name];
+      const nextIgnore = options && "ignore" in options
+        ? (options.ignore && options.ignore.length > 0 ? [...options.ignore] : undefined)
+        : existing?.ignore;
       config.collections[name] = {
+        ...(existing?.includeByDefault === false ? { includeByDefault: false } : {}),
+        ...(existing?.update ? { update: existing.update } : {}),
+        ...(existing?.processor ? { processor: existing.processor } : {}),
         path,
         pattern,
-        context: config.collections[name]?.context, // Preserve existing context
+        ...(nextIgnore ? { ignore: nextIgnore } : {}),
+        ...(existing?.context ? { context: existing.context } : {}),
       };
       return { value: undefined, changed: true };
     }, mirror, { kind: "names", names: [name] });
@@ -1408,8 +1417,9 @@ export function addCollection(
   path: string,
   pattern: string = "**/*.md",
   mirror?: ConfigMirror,
+  options?: { ignore?: string[] },
 ): void {
-  defaultScope.addCollection(name, path, pattern, mirror);
+  defaultScope.addCollection(name, path, pattern, mirror, options);
 }
 
 /** Remove a collection from the default scope. */
