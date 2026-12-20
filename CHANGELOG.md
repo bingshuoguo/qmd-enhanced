@@ -33,6 +33,8 @@ complete `2.9.0` notes.
   `StoreOptions.llm`) so multiple isolated SQLite stores in one process can
   share a single set of loaded models without `store.close()` disposing the
   shared runtime.
+- SDK `pathPrefix` filter pushdown across FTS5, `sqlite-vec` KNN, hybrid, and
+  structured search (`SearchOptions`, `LexSearchOptions`, `VectorSearchOptions`).
 
 ### Changed
 

@@ -154,6 +154,9 @@ import {
   addLineNumbers,
 } from "./retrieval/snippet.js";
 import {
+  compilePathPrefixFilter,
+} from "./retrieval/fts-search.js";
+import {
   hybridQuery,
   structuredSearch,
   type HybridQueryResult,
@@ -292,6 +295,8 @@ export interface SearchOptions {
   collections?: string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
   /** Max results (default: 10) */
   limit?: number;
   /** Max candidates to rerank (default: 40) */
@@ -312,6 +317,8 @@ export interface LexSearchOptions {
   collection?: string | string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
 }
 
 /**
@@ -323,6 +330,8 @@ export interface VectorSearchOptions {
   collection?: string | string[];
   /** Metadata filter — every returned result satisfies it */
   filter?: MetadataFilter;
+  /** Restrict search to documents under a collection-relative path prefix */
+  pathPrefix?: string;
 }
 
 /**
@@ -886,6 +895,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       // protect plain-JS callers or deserialized input. Apply the same bounded,
       // strict validation used by CLI, MCP, and HTTP before compiling SQL.
       const filter = opts.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
+      if (opts.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
 
       if (opts.queries) {
         // Pre-expanded queries — use structuredSearch
@@ -893,6 +903,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
           signal: opts.signal,
           collections: collections.length > 0 ? collections : undefined,
           filter,
+          pathPrefix: opts.pathPrefix,
           limit: opts.limit,
           minScore: opts.minScore,
           explain: opts.explain,
@@ -908,6 +919,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         signal: opts.signal,
         collection: collections.length > 0 ? collections : undefined,
         filter,
+        pathPrefix: opts.pathPrefix,
         limit: opts.limit,
         minScore: opts.minScore,
         explain: opts.explain,
@@ -919,12 +931,14 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     }),
     searchLex: (q, opts) => admit("searchLex", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
-      return internal.searchFTS(q, opts?.limit, opts?.collection, filter);
+      if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
+      return internal.searchFTS(q, opts?.limit, opts?.collection, filter, opts?.pathPrefix);
     }),
     searchVector: (q, opts) => admit("searchVector", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
+      if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
       return withLLMSessionForLlm(llm, session =>
-        internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, filter),
+        internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, filter, opts?.pathPrefix),
         { signal: opts?.signal, name: "searchVector" });
     }),
     expandQuery: (q) => admit("expandQuery", async () => internal.expandQuery(q)),

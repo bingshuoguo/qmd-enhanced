@@ -81,6 +81,7 @@ export interface HybridQueryOptions {
   signal?: AbortSignal;
   collection?: string | readonly string[];
   filter?: MetadataFilter;  // metadata filter applied to every retrieval call
+  pathPrefix?: string;      // collection-relative path prefix applied to every retrieval call
   limit?: number;           // default 10
   minScore?: number;        // default 0
   candidateLimit?: number;  // default RERANK_CANDIDATE_LIMIT
@@ -135,6 +136,7 @@ export interface ExecuteHybridRetrievalOptions {
   expansions?: ExpandedQuery[];
   collection?: string | readonly string[];
   filter?: MetadataFilter;
+  pathPrefix?: string;
   resultLimit?: number;      // default 10
   perListLimit?: number;     // default 20
   candidateLimit?: number;   // default RERANK_CANDIDATE_LIMIT
@@ -168,6 +170,7 @@ export async function executeHybridRetrieval(
   const candidateLimit = options.candidateLimit ?? RERANK_CANDIDATE_LIMIT;
   const collection = options.collection;
   const filter = options.filter;
+  const pathPrefix = options.pathPrefix;
   const explain = options.explain ?? false;
   const intent = options.intent;
   const skipRerank = options.rerank === false;
@@ -185,7 +188,7 @@ export async function executeHybridRetrieval(
     && shouldSkipExpansionForQuery(query, store.llm?.generateModelName, DEFAULT_GENERATE_MODEL_URI);
 
   // Step 1: BM25 probe — strong signal skips expensive LLM expansion
-  const initialFts = options.originalFts ?? store.searchFTS(query, perListLimit, collection, filter);
+  const initialFts = options.originalFts ?? store.searchFTS(query, perListLimit, collection, filter, pathPrefix);
   const initialFtsMeta = ftsResultMeta.get(initialFts);
   let topScore = initialFts[0]?.score ?? 0;
   let secondScore = initialFts[1]?.score ?? 0;
@@ -198,7 +201,7 @@ export async function executeHybridRetrieval(
     && initialFtsMeta
     && initialFtsMeta.queryTermCount >= 3
   ) {
-    const probe = probeStrongSignalFTS(store.db, query, scopedCollectionNames(collection), filter);
+    const probe = probeStrongSignalFTS(store.db, query, scopedCollectionNames(collection), filter, pathPrefix);
     topScore = probe?.topScore ?? 0;
     secondScore = probe?.secondScore ?? 0;
   }
@@ -253,7 +256,7 @@ export async function executeHybridRetrieval(
   // 3a: Run FTS for all lex expansions right away (no LLM needed)
   for (const q of expanded) {
     if (q.type === 'lex') {
-      const ftsResults = store.searchFTS(q.query, perListLimit, collection, filter);
+      const ftsResults = store.searchFTS(q.query, perListLimit, collection, filter, pathPrefix);
       if (ftsResults.length > 0) {
         for (const r of ftsResults) docidMap.set(r.filepath, r.docid);
         rankedLists.push(ftsResults.map(r => ({
@@ -279,7 +282,7 @@ export async function executeHybridRetrieval(
     // Batch embed all vector queries in a single call
     const llm = getLlm(store);
     const embedModel = llm.embedModelName;
-    assertRemoteEmbeddingBoundary(store.db, embedModel, collection, filter);
+    assertRemoteEmbeddingBoundary(store.db, embedModel, collection, filter, pathPrefix);
     const textsToEmbed = vecQueries.map(q => formatQueryForEmbedding(q.text, embedModel));
     hooks?.onEmbedStart?.(textsToEmbed.length);
     const embedStart = Date.now();
@@ -296,7 +299,7 @@ export async function executeHybridRetrieval(
 
       const vecResults = await store.searchVec(
         vecQueries[i]!.text, embedModel, perListLimit, collection,
-        undefined, embedding, filter
+        undefined, embedding, filter, pathPrefix
       );
       signal?.throwIfAborted();
       if (vecResults.length > 0) {
@@ -578,6 +581,7 @@ export async function hybridQuery(
     originalQuery: query,
     collection: options?.collection,
     filter: options?.filter,
+    pathPrefix: options?.pathPrefix,
     resultLimit: options?.limit ?? 10,
     candidateLimit: options?.candidateLimit ?? RERANK_CANDIDATE_LIMIT,
     rerank: !(options?.skipRerank ?? false),
@@ -622,6 +626,7 @@ export async function retrieveForBenchmark(
 export interface VectorSearchOptions {
   collection?: string | readonly string[];
   filter?: MetadataFilter;  // metadata filter applied to every retrieval call
+  pathPrefix?: string;      // collection-relative path prefix applied to every retrieval call
   limit?: number;           // default 10
   minScore?: number;        // default 0.3
   intent?: string;          // domain intent hint for disambiguation
@@ -657,6 +662,7 @@ export async function vectorSearchQuery(
   const minScore = options?.minScore ?? 0.3;
   const collection = options?.collection;
   const filter = options?.filter;
+  const pathPrefix = options?.pathPrefix;
   const intent = options?.intent;
 
   const hasVectors = hasVectorIndex(store.db);
@@ -674,7 +680,7 @@ export async function vectorSearchQuery(
   const queryTexts = [query, ...vecExpanded.map(q => q.query)];
   const allResults = new Map<string, VectorSearchResult>();
   for (const q of queryTexts) {
-    const vecResults = await store.searchVec(q, embedModel, limit, collection, undefined, undefined, filter);
+    const vecResults = await store.searchVec(q, embedModel, limit, collection, undefined, undefined, filter, pathPrefix);
     for (const r of vecResults) {
       const existing = allResults.get(r.filepath);
       if (!existing || r.score > existing.score) {
@@ -706,6 +712,7 @@ export interface StructuredSearchOptions {
   signal?: AbortSignal;
   collections?: string[];   // Filter to specific collections (OR match)
   filter?: MetadataFilter;  // metadata filter applied to every retrieval call
+  pathPrefix?: string;      // collection-relative path prefix applied to every retrieval call
   limit?: number;           // default 10
   minScore?: number;        // default 0
   candidateLimit?: number;  // default RERANK_CANDIDATE_LIMIT
@@ -753,6 +760,7 @@ export async function structuredSearch(
 
   const collections = options?.collections;
   const filter = options?.filter;
+  const pathPrefix = options?.pathPrefix;
 
   if (searches.length === 0) return [];
 
@@ -789,7 +797,7 @@ export async function structuredSearch(
   // Step 1: Run FTS for all lex searches (sync, instant)
   for (const search of searches) {
     if (search.type === 'lex') {
-      const ftsResults = store.searchFTS(search.query, 20, collections, filter);
+      const ftsResults = store.searchFTS(search.query, 20, collections, filter, pathPrefix);
       if (ftsResults.length > 0) {
         for (const r of ftsResults) {
           docidMap.set(r.filepath, r.docid);
@@ -822,7 +830,7 @@ export async function structuredSearch(
     if (vecSearches.length > 0) {
       const llm = getLlm(store);
       const embedModel = llm.embedModelName;
-      assertRemoteEmbeddingBoundary(store.db, embedModel, collections, filter);
+      assertRemoteEmbeddingBoundary(store.db, embedModel, collections, filter, pathPrefix);
       const textsToEmbed = vecSearches.map(s => formatQueryForEmbedding(s.query, embedModel));
       hooks?.onEmbedStart?.(textsToEmbed.length);
       const embedStart = Date.now();
@@ -838,7 +846,7 @@ export async function structuredSearch(
 
         const vecResults = await store.searchVec(
           vecSearches[i]!.query, embedModel, 20, collections,
-          undefined, embedding, filter
+          undefined, embedding, filter, pathPrefix
         );
         signal?.throwIfAborted();
         if (vecResults.length > 0) {
