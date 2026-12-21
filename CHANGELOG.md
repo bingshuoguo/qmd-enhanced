@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-20
+## [0.1.1] - 2026-12-21
 
 Merges upstream [tobi/qmd](https://github.com/tobi/qmd) `v2.9.0` and the two
 commits after it (`86d2365..335195b`). The `qmde` retrieval pipeline (Soft-MSM
