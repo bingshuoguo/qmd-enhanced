@@ -44,7 +44,7 @@
         });
 
         nodeModulesHashes = {
-          x86_64-linux = "sha256-kJxkCAZSLpOnocrhhV+8MK1m+U1WMtp0YGINCgZIts8=";
+          x86_64-linux = "sha256-Sbkh9gdtudO2JSl0q4cN+V2bfm1tgvIEjjI7rhCPSJE=";
           aarch64-darwin = "sha256-qQHOGudhNNgQM10JHEWqz8lXG27g7F3bPReLQLpMRK0=";
 
           # Populate these on first build for additional hosts if/when needed.
