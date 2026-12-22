@@ -1,0 +1,83 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Run daily during off-peak UTC hours when GitHub MacCloud arm64 runners
+    # have higher availability.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+# Dedicated macOS arm64 compatibility workflow decoupled from the Linux release
+# gate (ci.yml / nix.yml). Pins macos-15 (supported through Nov 2027) instead of
+# the most-contended default macos-latest (macos-26-arm64) pool and trims the
+# redundant Node 22 matrix leg to reduce runner contention.
+jobs:
+  test-node:
+    name: Node 23 (macos-15)
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "23"
+
+      - name: Install SQLite (macOS)
+        run: brew install sqlite
+
+      - run: npm install
+
+      - name: Lint
+        run: npx oxlint
+
+      - name: Tests
+        run: npx vitest run --reporter=verbose --testTimeout 60000 test/
+        env:
+          CI: true
+
+  test-bun:
+    name: Bun (macos-15)
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install SQLite (macOS)
+        run: brew install sqlite
+
+      - name: Verify lockfile is up-to-date
+        run: bun install --frozen-lockfile
+
+      - name: Tests
+        run: bun test --timeout 60000 --preload ./src/test-preload.ts ./test/
+        env:
+          CI: true
+          DYLD_LIBRARY_PATH: /opt/homebrew/opt/sqlite/lib
+
+  build-flake:
+    name: Build flake (macos-15)
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build flake
+        run: nix build . --print-build-logs
