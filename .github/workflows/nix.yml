@@ -31,7 +31,7 @@ jobs:
         run: |
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null ||
              ! git diff --quiet "$BASE" HEAD -- package.json bun.lock flake.lock; then
-            echo "::notice file=flake.nix::Verify nodeModulesHashes with nix build . --print-build-logs on x86_64-linux and aarch64-darwin. If macOS was cancelled, run the macOS workflow manually."
+            echo "::notice file=flake.nix::Verify nodeModulesHashes with nix build . --print-build-logs on x86_64-linux and aarch64-darwin. Run the macOS workflow manually to verify aarch64-darwin."
           fi
 
       - uses: cachix/install-nix-action@v31
