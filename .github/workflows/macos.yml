@@ -5,79 +5,61 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # Run daily during off-peak UTC hours when GitHub MacCloud arm64 runners
-    # have higher availability.
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
-# Dedicated macOS arm64 compatibility workflow decoupled from the Linux release
-# gate (ci.yml / nix.yml). Pins macos-15 (supported through Nov 2027) instead of
-# the most-contended default macos-latest (macos-26-arm64) pool and trims the
-# redundant Node 22 matrix leg to reduce runner contention.
+# Share one arm64 runner. Keep npm and Bun installs out of the Nix source tree.
 jobs:
-  test-node:
-    name: Node 23 (macos-15)
+  compatibility:
+    name: Node 23, Bun and Nix (macos-15)
     runs-on: macos-15
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare isolated test directories
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/qmd-node" HEAD
+          git worktree add --detach "$RUNNER_TEMP/qmd-bun" HEAD
+
+      - name: Install SQLite (macOS)
+        run: brew install sqlite
 
       - uses: actions/setup-node@v4
         with:
           node-version: "23"
 
-      - name: Install SQLite (macOS)
-        run: brew install sqlite
+      - name: Install, lint and test with Node 23
+        working-directory: ${{ runner.temp }}/qmd-node
+        run: |
+          npm install
+          npx oxlint
+          npx vitest run --reporter=verbose --testTimeout 60000 test/
 
-      - run: npm install
-
-      - name: Lint
-        run: npx oxlint
-
-      - name: Tests
-        run: npx vitest run --reporter=verbose --testTimeout 60000 test/
-        env:
-          CI: true
-
-  test-bun:
-    name: Bun (macos-15)
-    runs-on: macos-15
-
-    steps:
-      - uses: actions/checkout@v4
-
+      # Still report independent checks if an earlier suite failed.
       - uses: oven-sh/setup-bun@v2
+        id: bun
+        if: ${{ !cancelled() }}
         with:
-          bun-version: "1.4.4"
+          bun-version-file: .github/.bun-version
 
-      - name: Install SQLite (macOS)
-        run: brew install sqlite
-
-      - name: Verify lockfile is up-to-date
-        run: bun install --frozen-lockfile
-
-      - name: Tests
-        run: bun test --timeout 60000 --preload ./src/test-preload.ts ./test/
-        env:
-          CI: true
-          DYLD_LIBRARY_PATH: /opt/homebrew/opt/sqlite/lib
-
-  build-flake:
-    name: Build flake (macos-15)
-    runs-on: macos-15
-
-    steps:
-      - uses: actions/checkout@v4
+      - name: Verify lockfile and test with Bun
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/qmd-bun
+        run: |
+          bun install --frozen-lockfile
+          DYLD_LIBRARY_PATH=/opt/homebrew/opt/sqlite/lib bun test --timeout 60000 --preload ./src/test-preload.ts ./test/
 
       - uses: cachix/install-nix-action@v31
+        id: nix
+        if: ${{ !cancelled() }}
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
       - name: Build flake
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         run: nix build . --print-build-logs

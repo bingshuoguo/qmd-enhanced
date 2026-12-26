@@ -45,7 +45,7 @@
 
         nodeModulesHashes = {
           x86_64-linux = "sha256-Sbkh9gdtudO2JSl0q4cN+V2bfm1tgvIEjjI7rhCPSJE=";
-          aarch64-darwin = "sha256-qQHOGudhNNgQM10JHEWqz8lXG27g7F3bPReLQLpMRK0=";
+          aarch64-darwin = "sha256-lx3B7Z7wClUZxpaHeQZrDeaQMicrrQ9Hif6dqZwvGg0=";
 
           # Populate these on first build for additional hosts if/when needed.
           aarch64-linux = pkgs.lib.fakeHash;

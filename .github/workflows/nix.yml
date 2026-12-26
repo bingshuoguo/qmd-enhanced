@@ -20,6 +20,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Compare the whole push or PR, including multi-commit changes.
+          fetch-depth: 0
+
+      - name: Flag dependency changes for both Nix platforms
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null ||
+             ! git diff --quiet "$BASE" HEAD -- package.json bun.lock flake.lock; then
+            echo "::notice file=flake.nix::Verify nodeModulesHashes with nix build . --print-build-logs on x86_64-linux and aarch64-darwin. If macOS was cancelled, run the macOS workflow manually."
+          fi
 
       - uses: cachix/install-nix-action@v31
         with:

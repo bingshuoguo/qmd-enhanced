@@ -17,8 +17,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          # Match ci.yml: Bun 1.4.4 no longer enforces the SQLite hard heap limit on Linux.
-          bun-version: "1.4.3"
+          bun-version-file: .github/.bun-version
 
       - name: Install SQLite
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
@@ -35,7 +34,6 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          package-manager-cache: false
 
       - run: npm run build
       - run: npm publish --provenance --access public

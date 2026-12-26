@@ -52,8 +52,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          # Memory-budget tests assert peak RSS, so CI pins 1.4.4.
-          bun-version: "1.4.4"
+          bun-version-file: .github/.bun-version
 
       - name: Install SQLite (Ubuntu)
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
