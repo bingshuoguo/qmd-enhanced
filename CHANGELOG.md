@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
 ### Added
 
 - SDK `syncDocuments()` and `getIndexMetadata()` for atomic, externally supplied collection snapshots without filesystem scans.
