@@ -44,14 +44,17 @@ const titleExtractors: Record<string, (content: string) => string | null> = {
   },
 };
 
-export function extractTitle(content: string, filename: string): string {
+export function contentTitle(content: string, filename: string): string | null {
   const ext = filename.slice(filename.lastIndexOf('.')).toLowerCase();
-  const extractor = titleExtractors[ext];
-  if (extractor) {
-    const title = extractor(content);
-    if (title) return title;
-  }
+  return titleExtractors[ext]?.(content) || null;
+}
+
+export function filenameTitle(filename: string): string {
   return filename.replace(/\.[^.]+$/, "").split("/").pop() || filename;
+}
+
+export function extractTitle(content: string, filename: string): string {
+  return contentTitle(content, filename) ?? filenameTitle(filename);
 }
 
 /**

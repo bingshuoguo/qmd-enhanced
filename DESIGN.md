@@ -10,3 +10,8 @@ model, and fingerprint filters without expanding full document bodies across
 all candidate chunks. No visual or typography changes are part of this work.
 The saved character position identifies the passage to re-embed; a stored
 sequence number is the vector key and may differ from today's chunk ordering.
+
+The [embedded retrieval SDK](docs/guides/external-hybrid-retrieval-spec.md)
+keeps external collection ownership separate from file roots. A snapshot and
+its caller metadata commit together; vector coverage is checked independently
+from recorded chunk inputs and actual partition rows, without doctor inference.

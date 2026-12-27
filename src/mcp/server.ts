@@ -19,6 +19,7 @@ import { z } from "zod";
 import { existsSync } from "fs";
 import {
   createStore,
+  IndexError,
   extractSnippet,
   addLineNumbers,
   getDefaultDbPath,
@@ -40,6 +41,7 @@ import { getConfigPath, loadConfig } from "../config/collections.js";
 import { decideLocalConfigGate, type SensitiveSnapshot } from "../config/trust.js";
 import { formatMetadataKeySummaries } from "../cli/metadata-format.js";
 import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
+import { hasUnverifiedVectors } from "../storage/health.js";
 import { checkRequestOrigin, resolveOriginGuard } from "./origin-guard.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../core/model-presets.js";
 import { enableProductionMode } from "../storage/schema.js";
@@ -181,6 +183,8 @@ async function buildInstructions(store: QMDStore): Promise<string> {
   if (!status.hasVectorIndex) {
     lines.push("");
     lines.push("Note: No vector embeddings yet. Run `qmde embed` to enable semantic search (vec/hyde).");
+  } else if (hasUnverifiedVectors(store.internal.db)) {
+    lines.push("", "Note: Unverified vectors after upgrade. Run `qmde embed` before semantic search.");
   } else if (status.needsEmbedding > 0) {
     lines.push("");
     lines.push(`Note: ${status.needsEmbedding} documents need embedding. Run \`qmde embed\` to update.`);
@@ -680,6 +684,9 @@ Intent-aware lex (C++ performance, not sports):
         `  Vector index: ${status.hasVectorIndex ? 'yes' : 'no'}`,
         `  Collections: ${status.collections.length}`,
       ];
+      if (hasUnverifiedVectors(store.internal.db)) {
+        summary.push("  Unverified vectors after upgrade. Run `qmde embed` before semantic search.");
+      }
 
       for (const col of status.collections) {
         summary.push(`    - ${col.name}: ${col.path} (${col.documents} docs)`);
@@ -2378,6 +2385,11 @@ export async function startMcpHttpServer(
       // abandoned) has no socket left to answer on; anything else still
       // deserves a 500.
       if (!abort.signal.aborted && !nodeRes.headersSent && !nodeRes.writableEnded) {
+        if ((pathname === "/query" || pathname === "/search") && err instanceof IndexError && err.code === "INDEX_INCOMPATIBLE") {
+          nodeRes.writeHead(409, { "Content-Type": "application/json" });
+          nodeRes.end(JSON.stringify({ code: err.code, error: err.message }));
+          return;
+        }
         nodeRes.writeHead(500);
         nodeRes.end("Internal Server Error");
       }

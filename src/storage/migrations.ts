@@ -15,7 +15,7 @@
  * share one IMMEDIATE transaction, so that drop is the flip.
  */
 
-import type { Database } from "./db.js";
+import { directChanges, type Database } from "./db.js";
 import {
   LEGACY_VEC_TABLE,
   PartitionWriter,
@@ -171,10 +171,11 @@ function copyStragglers(db: Database, legacy: ReadableVecLayout): void {
  * again; without the row the pending detector picks the hash up.
  */
 export function deleteVectorlessContentVectors(db: Database): number {
-  return db.prepare(`
+  db.prepare(`
     DELETE FROM content_vectors
     WHERE NOT EXISTS (SELECT 1 FROM ${VEC_ROWS_TABLE} vr WHERE vr.hash = content_vectors.hash AND vr.seq = content_vectors.seq)
-  `).run().changes;
+  `).run();
+  return directChanges(db);
 }
 
 /**

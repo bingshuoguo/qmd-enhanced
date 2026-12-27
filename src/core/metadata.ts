@@ -297,7 +297,7 @@ function hasFrontmatterFileExtension(path: string): boolean {
  * Throws on any unsupported key or value — extraction is all-or-nothing per
  * document so stale partial metadata can never persist.
  */
-function normalizeMetadata(rawMetadata: Record<string, unknown>): DocumentMetadata {
+export function normalizeMetadata(rawMetadata: Record<string, unknown>): DocumentMetadata {
   const keys = Object.keys(rawMetadata);
   if (keys.length > METADATA_LIMITS.maxKeys) {
     throw new Error(`metadata has ${keys.length} keys (max ${METADATA_LIMITS.maxKeys})`);

@@ -29,7 +29,7 @@ type NodeLlamaCppModule = {
   getLlamaGpuTypes?: (include?: "supported" | "allValid") => Promise<LlamaGpuMode[]>;
   resolveModelFile: (
     model: string,
-    optionsOrDirectory?: string | { directory?: string; cli?: boolean },
+    optionsOrDirectory?: string | { directory?: string; cli?: boolean; download?: false },
   ) => Promise<string>;
   LlamaChatSession: new (options: { contextSequence: unknown; systemPrompt?: string }) => {
     prompt: (prompt: string, options?: Record<string, unknown>) => Promise<string>;
@@ -89,7 +89,7 @@ export async function withNativeStdoutRedirectedToStderr<T>(fn: () => Promise<T>
 }
 
 import { homedir } from "os";
-import { dirname, join } from "path";
+import { dirname, join, resolve } from "path";
 import { accessSync, constants, existsSync, mkdirSync, statSync, unlinkSync, readdirSync, readFileSync, writeFileSync, openSync, readSync, closeSync } from "fs";
 import { createRequire } from "node:module";
 import { parseVhExpansionResponse } from "../core/expansion/parser.js";
@@ -1039,6 +1039,29 @@ export class LlamaCpp implements LLM {
 
   get embedModelName(): string {
     return this.remoteEmbedder?.modelName ?? this.embedModelUri;
+  }
+
+  async locateCachedEmbedModel(): Promise<void> {
+    if (this.remoteEmbedder || this.embedModelPath) return;
+    if (!/^(?:hf:|huggingface:|https?:)/i.test(this.embedModelUri)) {
+      this.embedModelPath = resolve(this.modelCacheDir, this.embedModelUri);
+      return;
+    }
+    const { resolveModelFile } = await loadNodeLlamaCpp();
+    const cached = await resolveModelFile(this.embedModelUri, {
+      directory: this.modelCacheDir, cli: false, download: false,
+    }).catch(() => null);
+    this.embedModelPath ??= cached;
+  }
+
+  get embedModelRevision(): string | undefined {
+    if (!this.embedModelPath) return undefined;
+    try {
+      const stat = statSync(this.embedModelPath);
+      return `${stat.size}:${stat.mtimeMs}`;
+    } catch {
+      return undefined;
+    }
   }
 
   private async embedRemote(texts: string[], options: EmbedOptions): Promise<EmbeddingResult[]> {

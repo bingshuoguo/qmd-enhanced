@@ -6460,9 +6460,9 @@ describe("Embedding batching", () => {
       const first = await createTestCollection({ name: "first", pwd: "/test/first" });
       const second = await createTestCollection({ name: "second", pwd: "/test/second" });
       const hashes = Array.from({ length: VECTOR_COPY_BATCH_ROWS * 2.5 }, (_, i) => paddedHash(i));
-      store.ensureVecTable(3);
       seedDocs(db, first, hashes);
-      seedEmbeddings(store, hashes);
+      expect((await generateEmbeddings(store)).chunksEmbedded).toBe(hashes.length);
+      fakeLlm.embedBatchCalls.length = 0;
       seedDocs(db, second, hashes);
       expect(store.getHashesNeedingEmbedding()).toBe(0);
 

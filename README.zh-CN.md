@@ -229,6 +229,8 @@ HTTP 端点：`POST /mcp`（Streamable HTTP）、`POST /query`（别名 `/search
 
 ### SDK / 库用法
 
+已有自己的文档管理系统？用 `syncDocuments()` [同步完整快照](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md#externally-managed-collections)，单独调用 `embed()`，再从 `readOnly: true` 的 Store 用 `getVectorHealth()` 检查向量是否就绪。无需源文件目录。
+
 完整的 API、类型和生命周期说明见 [docs/guides/sdk.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md)。
 
 ```sh

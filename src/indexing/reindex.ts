@@ -36,7 +36,7 @@ import {
   type ReindexSkippedFile,
 } from "./write-batch.js";
 import { requireProcessor, reindexProcessedFiles } from "./processor-store.js";
-import { getStoreCollection } from "../storage/collections.js";
+import { assertFileCollection, getStoreCollection } from "../storage/collections.js";
 import {
   splitGlobMask,
   normalizePathSeparators,
@@ -194,15 +194,14 @@ const reindexQueues = new WeakMap<Database, Promise<void>>();
  * `AsyncLocalStorage` confines it to that processor's own promise chain, so an
  * independent caller - another collection's update, an MCP request - does not
  * inherit it and is queued by `withExclusiveReindex` instead of being mistaken
- * for a nested call. Only a scan started from inside the processor is rejected,
- * because it would wait on the slot its own caller holds.
+ * for a nested call.
  */
-const processorCallContext = new AsyncLocalStorage<Database>();
+const reindexCallContext = new AsyncLocalStorage<Database>();
 
-async function withExclusiveReindex<T>(db: Database, run: () => Promise<T>): Promise<T> {
-  if (processorCallContext.getStore() === db) {
+export async function withExclusiveReindex<T>(db: Database, run: () => Promise<T>): Promise<T> {
+  if (reindexCallContext.getStore() === db) {
     throw new Error(
-      "reindexCollection: cannot start a scan from inside a processor of the scan that is running on this store"
+      "reindexCollection: cannot start a scan from inside a processor or document iterator running on this store"
     );
   }
   const predecessor = reindexQueues.get(db) ?? Promise.resolve();
@@ -212,7 +211,7 @@ async function withExclusiveReindex<T>(db: Database, run: () => Promise<T>): Pro
   reindexQueues.set(db, tail);
   try {
     await predecessor;
-    return await run();
+    return await reindexCallContext.run(db, run);
   } finally {
     released.resolve();
     if (reindexQueues.get(db) === tail) reindexQueues.delete(db);
@@ -241,8 +240,7 @@ export async function reindexCollection(
     /**
      * Called synchronously from inside the scan's write-batch transaction.
      * Statements it runs join that transaction by design (they commit or roll
-     * back with the scan), so it must not commit or roll it back, and it must
-     * not start another scan of this store. It must return synchronously: work
+     * back with the scan), so it must not commit or roll it back. It must return synchronously: work
      * it defers can land in a later batch's transaction.
      */
     onProgress?: (info: ReindexProgress) => void;
@@ -254,12 +252,13 @@ export async function reindexCollection(
     : undefined;
   requireProcessor(store.db, collectionName, !!getStoreCollection(store.db, collectionName)?.processor, processor);
   return withExclusiveReindex(store.db, async () => {
+    assertFileCollection(store.db, collectionName);
     const batch = scanWriteBatch(store.db);
     try {
       const result = await reindexCollectionIn(batch, store, collectionPath, globPattern, collectionName, {
         ignorePatterns: options?.ignorePatterns,
         signal: options?.signal,
-        onProgress: options?.onProgress,
+        onProgress: options?.onProgress ? info => reindexCallContext.exit(() => options.onProgress!(info)) : undefined,
         processor,
         metadataExtractor,
       });
@@ -334,13 +333,7 @@ async function reindexCollectionIn(
   });
 
   if (options?.processor) {
-    // A processor is arbitrary in-process code. A scan it starts on this store
-    // would wait for the slot this one holds, so it is rejected - but only that
-    // processor's own call chain carries the context; independent callers queue.
-    const processor = options.processor;
-    return await processorCallContext.run(db, () =>
-      reindexProcessedFiles(db, batch, collectionPath, collectionName, files.map(normalizePathSeparators), processor, options)
-    );
+    return await reindexProcessedFiles(db, batch, collectionPath, collectionName, files.map(normalizePathSeparators), options.processor, options);
   }
 
   const total = files.length;

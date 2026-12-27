@@ -4,7 +4,7 @@
  * combined cleanup run with its preview.
  */
 
-import { type Database } from "./db.js";
+import { directChanges, type Database } from "./db.js";
 import { withLazyContentVectorMigration, isSqliteVecAvailable } from "./schema.js";
 import {
   vecLayout,
@@ -30,8 +30,8 @@ export function deleteLLMCache(db: Database): number {
  * Returns the number of inactive documents deleted.
  */
 export function deleteInactiveDocuments(db: Database): number {
-  const result = db.prepare(`DELETE FROM documents WHERE active = 0`).run();
-  return result.changes;
+  db.prepare(`DELETE FROM documents WHERE active = 0`).run();
+  return directChanges(db);
 }
 
 /**

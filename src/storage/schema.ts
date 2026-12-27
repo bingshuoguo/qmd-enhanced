@@ -6,8 +6,9 @@
 
 import { mkdirSync } from "node:fs";
 import { resolve, homedir } from "../core/paths.js";
-import { type Database, loadSqliteVec } from "./db.js";
-import { tokenizeForIndex } from "../core/zh-tokenizer.js";
+import { type Database, isReadOnly, loadSqliteVec } from "./db.js";
+import { IndexError } from '../core/index-error.js';
+import { formatFtsTokenizerSignature, tokenizeForIndex } from "../core/zh-tokenizer.js";
 import {
   type VectorMigrationProgress,
   getUserVersion,
@@ -15,7 +16,8 @@ import {
   runStoreMigrations,
   migrateVectorLayout,
 } from "./migrations.js";
-import { rebuildFTSForTokenizerSignature, ensureDocumentsFtsSchema, installFtsSyncTriggers } from "./fts-index.js";
+import { rebuildFTSForTokenizerSignature, ensureDocumentsFtsSchema, installFtsSyncTriggers, documentsFtsSchemaIsCurrent,
+  getPublishedDbZhDictSnapshot, getStoredFtsTokenizerSignature, supportsContentlessDelete } from "./fts-index.js";
 import {
   createVectorMetadataTables,
   VEC_TABLE,
@@ -124,6 +126,7 @@ export function rebuildFTSForCjkNormalization(db: Database): void {
 }
 
 export interface CreateStoreOptions {
+  readOnly?: boolean;
   /**
    * Skip eager FTS rebuild during `initializeDatabase()` so callers that enforce
    * project-local trust rules can strip an untrusted `store_config.zh_dict`
@@ -132,18 +135,59 @@ export interface CreateStoreOptions {
   deferFtsRebuild?: boolean;
 }
 
+function validateReader(db: Database): void {
+  try {
+    db.transaction(() => {
+      for (const fields of [
+        'id, collection, path, title, hash, active, modified_at FROM documents', 'hash, doc FROM content',
+        'name, index_metadata FROM external_collections', 'name, path, pattern, context FROM store_collections',
+        'key, value FROM store_config', 'collection, spec FROM processor_specs', 'hash, result FROM llm_cache',
+        'document_id, metadata_json, extraction_version, extraction_error FROM document_metadata',
+        'document_id, key, value_type, text_value, number_value, boolean_value FROM document_metadata_values',
+        'hash, seq, pos, total_chunks, model, embed_fingerprint, vector_input FROM content_vectors',
+        'id, hash, seq, collection_id FROM vector_rows', 'id, name FROM vector_collection_ids',
+      ]) db.prepare(`SELECT ${fields} LIMIT 0`).get();
+      const signature = formatFtsTokenizerSignature(supportsContentlessDelete(), getPublishedDbZhDictSnapshot(db).dictHash);
+      if (getUserVersion(db) < FTS_SYNC_TRIGGERS_VERSION || !documentsFtsSchemaIsCurrent(db) || getStoredFtsTokenizerSignature(db) !== signature) {
+        throw new Error('FTS schema or tokenizer mismatch');
+      }
+    })();
+  } catch (cause) {
+    throw new IndexError('INDEX_INCOMPATIBLE', 'Incompatible index; reopen with a writable store first', { cause });
+  }
+}
+
+function trackIndexChanges(db: Database): void {
+  for (const table of ['documents', 'document_metadata', 'content_vectors', 'vector_rows', 'external_collections', 'store_collections', 'store_config']) {
+    for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+      const row = event === 'DELETE' ? 'OLD' : 'NEW';
+      const guard = table === 'store_config'
+        ? `WHEN ${row}.key IN ('global_context', 'vector_config', 'fts_tokenizer_signature')` : '';
+      db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS revision_${table}_${event} AFTER ${event} ON main.${table} ${guard} BEGIN
+        INSERT INTO store_config(key, value) VALUES ('index_revision', 1)
+        ON CONFLICT(key) DO UPDATE SET value = value + 1;
+      END`);
+    }
+  }
+}
+
 export function initializeDatabase(db: Database, options?: CreateStoreOptions): void {
   try {
     loadSqliteVec(db);
     verifySqliteVecLoaded(db);
-    _sqliteVecAvailable = true;
-    _sqliteVecUnavailableReason = null;
+    if (!isReadOnly(db)) {
+      _sqliteVecAvailable = true;
+      _sqliteVecUnavailableReason = null;
+    }
   } catch (err) {
     // sqlite-vec is optional — vector search won't work but FTS is fine
-    _sqliteVecAvailable = false;
-    _sqliteVecUnavailableReason = getErrorMessage(err);
-    console.warn(_sqliteVecUnavailableReason);
+    if (!isReadOnly(db)) {
+      _sqliteVecAvailable = false;
+      _sqliteVecUnavailableReason = getErrorMessage(err);
+      console.warn(_sqliteVecUnavailableReason);
+    }
   }
+  if (isReadOnly(db)) return validateReader(db);
   db.exec("PRAGMA foreign_keys = ON");
 
   // Drop legacy tables that are now managed in YAML
@@ -198,12 +242,21 @@ export function initializeDatabase(db: Database, options?: CreateStoreOptions): 
       pos INTEGER NOT NULL DEFAULT 0,
       model TEXT NOT NULL,
       embed_fingerprint TEXT NOT NULL DEFAULT '',
+      vector_input TEXT,
       total_chunks INTEGER NOT NULL DEFAULT 1,
       embedded_at TEXT NOT NULL,
       PRIMARY KEY (hash, seq)
     )
   `);
 
+  const hasVectorInput = db.prepare("SELECT 1 FROM pragma_table_info('content_vectors') WHERE name = 'vector_input'");
+  if (!hasVectorInput.get()) {
+    db.transaction(() => {
+      if (!hasVectorInput.get()) {
+        db.exec('ALTER TABLE content_vectors ADD COLUMN vector_input TEXT');
+      }
+    }).immediate();
+  }
   ensureContentVectorsStatusIndex(db);
   createVectorMetadataTables(db);
 
@@ -211,6 +264,8 @@ export function initializeDatabase(db: Database, options?: CreateStoreOptions): 
   // metadata filtering. Keyed by document identity, not content hash.
   initializeMetadataSchema(db);
   initializeProcessorSchema(db);
+
+  db.exec(`CREATE TABLE IF NOT EXISTS external_collections (name TEXT PRIMARY KEY, index_metadata TEXT)`);
 
   // Store collections — makes the DB self-contained (no external config needed)
   db.exec(`
@@ -257,6 +312,7 @@ export function initializeDatabase(db: Database, options?: CreateStoreOptions): 
     sqliteVecAvailable: _sqliteVecAvailable === true,
     onProgress: vectorMigrationReporter(),
   });
+  trackIndexChanges(db);
 
   if (!options?.deferFtsRebuild) {
     rebuildFTSForCjkNormalization(db);
@@ -368,7 +424,7 @@ export function withLazyContentVectorMigration<T>(db: Database, operation: () =>
     try {
       return operation();
     } catch (error) {
-      if (repaired || !isContentVectorColumnError(error)) {
+      if (isReadOnly(db) || repaired || !isContentVectorColumnError(error)) {
         throw error;
       }
       runContentVectorColumnRepairs(db);

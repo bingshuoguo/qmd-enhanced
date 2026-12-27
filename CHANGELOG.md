@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- SDK `syncDocuments()` and `getIndexMetadata()` for atomic, externally supplied collection snapshots without filesystem scans.
+- Native read-only SDK stores that skip inference cache writes and reject mutations.
+- SDK `getVectorHealth()` checks path coverage, chunk counts, partitioned vector data and embedding compatibility. Open existing databases writable and run `embed()` or `qmde embed` to replace unverified vectors. Both inherit the stored chunk strategy; switch configuration across collections with a whole-index run.
+
+### Changed
+
+- `embed({ model })` rejects a model different from the Store's configured embedding model. Set it on the Store or shared LLM instead. Invalid chunk strategies are rejected before clearing vectors.
+- SDK vector and Hybrid searches reject incompatible vector spaces. CLI status and MCP report unverified legacy vectors and how to rebuild them. Renames that change embedding inputs only exclude the affected vectors until the next incremental embed.
+
 ## [0.1.1] - 2026-12-21
 
 Merges upstream [tobi/qmd](https://github.com/tobi/qmd) `v2.9.0` and the two

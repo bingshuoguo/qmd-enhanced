@@ -15,9 +15,11 @@ import {
   acquireEmbedLock,
 } from "./embed-lock.js";
 import { type ChunkStrategy } from "./chunker-legacy.js";
-import { type Database } from "../storage/db.js";
+import { assertWritable, directChanges, type Database } from "../storage/db.js";
 import { DEFAULT_EMBED_MODEL_URI } from "../core/model-presets.js";
-import { getEmbeddingFingerprint, formatDocForEmbedding } from "../core/embedding-contract.js";
+import { getEmbeddingFingerprint, formatDocForEmbedding, vectorFingerprint } from "../core/embedding-contract.js";
+import { getPendingEmbeddingDocs, vectorPathKey, vectorTarget } from '../storage/vector-health.js';
+import { IndexError } from '../core/index-error.js';
 import { withLazyContentVectorMigration } from "../storage/schema.js";
 import { type IndexingStore } from "./indexing-store.js";
 import { getLlm } from "../runtime/llm-holder.js";
@@ -28,9 +30,9 @@ import {
   removeIncompleteEmbeddings,
 } from "../storage/vectors.js";
 import { withLLMSessionForLlm } from "../runtime/llm.js";
-import { extractTitle } from "../storage/documents.js";
+import { contentTitle, extractTitle, filenameTitle } from "../storage/documents.js";
 import { chunkDocumentByTokensWithLlm } from "./chunker.js";
-import { hasVectorIndex, VEC_TABLE, partitionRowKey } from "../storage/vec-layout.js";
+import { deletePartitionRowsOfHash, hasVectorIndex, VEC_TABLE, partitionRowKey } from "../storage/vec-layout.js";
 
 export const DEFAULT_EMBED_MAX_DOCS_PER_BATCH = 64;
 export const DEFAULT_EMBED_MAX_BATCH_BYTES = 64 * 1024 * 1024; // 64MB
@@ -147,6 +149,7 @@ type EmbeddingDoc = PendingEmbeddingDoc & {
 type ChunkItem = {
   hash: string;
   path: string;
+  pathKey: string;
   title: string;
   text: string;
   seq: number;
@@ -174,38 +177,6 @@ function resolveEmbedOptions(options?: EmbedOptions): ResolvedEmbedBatchOptions 
   };
 }
 
-
-function getPendingEmbeddingDocs(db: Database, collection?: string, model: string = DEFAULT_EMBED_MODEL_URI): PendingEmbeddingDoc[] {
-  const collectionFilter = collection ? `AND d.collection = ?` : ``;
-  const fingerprint = getEmbeddingFingerprint(model);
-  return withLazyContentVectorMigration(db, () => {
-    const stmt = db.prepare(`
-      SELECT d.hash, MIN(d.path) as path, length(CAST(c.doc AS BLOB)) as bytes
-      FROM documents d
-      JOIN content c ON d.hash = c.hash
-      LEFT JOIN (
-        SELECT hash, model, COUNT(*) AS chunk_count, MAX(total_chunks) AS expected_chunks
-        FROM content_vectors
-        WHERE model = ? AND embed_fingerprint = ?
-        GROUP BY hash, model, embed_fingerprint
-      ) v ON d.hash = v.hash
-      WHERE d.active = 1
-        AND (v.hash IS NULL OR v.chunk_count < v.expected_chunks)
-        ${collectionFilter}
-      GROUP BY d.hash
-      ORDER BY MIN(d.path)
-    `);
-    // Large-result query (up to 9k docs): stream via iterate() instead of .all() to bound V8 heap
-    const results: PendingEmbeddingDoc[] = [];
-    const iter = collection
-      ? stmt.iterate(model, fingerprint, collection)
-      : stmt.iterate(model, fingerprint);
-    for (const row of iter as IterableIterator<PendingEmbeddingDoc>) {
-      results.push(row);
-    }
-    return results;
-  });
-}
 
 function buildEmbeddingBatches(
   docs: PendingEmbeddingDoc[],
@@ -291,7 +262,7 @@ function mainDatabaseFilePath(db: Database): string | null {
  * that already holds the lock (an embedding run clearing its own vectors for
  * `force`) calls the `...WithIndexLockHeld` body instead of re-acquiring here.
  */
-function acquireEmbedLockForDb(db: Database): EmbedLockHandle | null {
+export function acquireEmbedLockForDb(db: Database): EmbedLockHandle | null {
   const file = mainDatabaseFilePath(db);
   if (!file) return null;
   const lockPath = embedLockPathForDb(file);
@@ -319,6 +290,7 @@ export async function generateEmbeddings(
 ): Promise<EmbedResult> {
   // Reject invalid batch options before taking the lock, so a caller with a bad
   // option sees that error rather than a "busy" from someone else's run.
+  assertWritable(store.db);
   const batchOptions = resolveEmbedOptions(options);
   const lock = acquireEmbedLockForDb(store.db);
   try {
@@ -339,16 +311,27 @@ async function embedWithIndexLockHeld(
   const db = store.db;
   const llm = getLlm(store);
   const model = options?.model ?? llm.embedModelName ?? DEFAULT_EMBED_MODEL_URI;
-  const fingerprint = getEmbeddingFingerprint(model);
+  options?.signal?.throwIfAborted();
+  if (llm.embedModelName && model !== llm.embedModelName) {
+    throw new IndexError('INDEX_INCOMPATIBLE', 'Configure the embedding model on the Store or its shared LLM');
+  }
+  const collection = options?.collection;
+  await llm.locateCachedEmbedModel?.();
+  options?.signal?.throwIfAborted();
+  const { strategy: chunkStrategy, compatible, fingerprint: priorFingerprint, legacy: fingerprint } = vectorTarget(db, llm, { collection, model, chunkStrategy: options?.chunkStrategy });
+  if (collection !== undefined && !compatible && db.prepare(`SELECT 1 FROM documents d
+      JOIN content_vectors cv ON cv.hash = d.hash WHERE d.active = 1 AND d.collection <> ? LIMIT 1`).get(collection)) {
+    throw new IndexError('INDEX_INCOMPATIBLE', 'Changing the embedding configuration requires a whole-index embed');
+  }
   const now = new Date().toISOString();
   const encoder = new TextEncoder();
 
   if (options?.force) {
-    clearEmbeddingsWithIndexLockHeld(db, options?.collection);
+    clearEmbeddingsWithIndexLockHeld(db, collection);
   }
 
-  const chunksCopied = copyVectorsToNewCollections(db, options?.collection).copied;
-  const docsToEmbed = getPendingEmbeddingDocs(db, options?.collection, model);
+  const chunksCopied = copyVectorsToNewCollections(db, collection).copied;
+  const docsToEmbed = withLazyContentVectorMigration(db, () => getPendingEmbeddingDocs(db, llm, { collection, model, chunkStrategy }));
 
   if (docsToEmbed.length === 0) {
     return { docsProcessed: 0, chunksEmbedded: 0, chunksCopied, errors: 0, durationMs: 0, nothingToDo: true };
@@ -365,7 +348,18 @@ async function embedWithIndexLockHeld(
     let chunksEmbedded = 0;
     let bytesProcessed = 0;
     let totalChunks = 0;
-    let vectorTableInitialized = false;
+    let inputFingerprint: string | undefined;
+    let pendingConfig: string | undefined;
+    const publishConfig = () => {
+      if (pendingConfig) db.prepare(`INSERT OR REPLACE INTO store_config(key, value) VALUES ('vector_config', ?)`).run(pendingConfig);
+    };
+    const saveChunk = (chunk: ChunkItem, vector: number[]) => {
+      session.signal.throwIfAborted();
+      const values = new Float32Array(vector);
+      if (!values.every(Number.isFinite) || !values.some(value => value !== 0)) throw new Error('Invalid embedding');
+      insertEmbedding(db, chunk.hash, chunk.seq, chunk.pos, values, model, now,
+        chunk.expectedTotalChunks, fingerprint, `${inputFingerprint}:${chunk.expectedTotalChunks}:${chunk.pathKey}`);
+    };
     const BATCH_SIZE = 32;
     const RETRY_AFTER_SUCCESSFUL_CHUNKS = 64;
     const MAX_RETRY_ATTEMPTS = 3;
@@ -423,7 +417,11 @@ async function embedWithIndexLockHeld(
           return false;
         }
         assertNoForeignTransaction();
-        insertEmbedding(db, chunk.hash, chunk.seq, chunk.pos, new Float32Array(result.embedding), model, now, chunk.expectedTotalChunks, fingerprint);
+        db.transaction(() => {
+          saveChunk(chunk, result.embedding);
+          publishConfig();
+        }).immediate();
+        pendingConfig = undefined;
         chunksEmbedded++;
         successesSinceRetry++;
         clearFailure(chunk);
@@ -468,13 +466,15 @@ async function embedWithIndexLockHeld(
       for (const doc of batchDocs) {
         if (!doc.body.trim()) continue;
 
-        const title = extractTitle(doc.body, doc.path);
+        const heading = contentTitle(doc.body, doc.path);
+        const title = heading ?? filenameTitle(doc.path);
+        const pathKey = vectorPathKey(doc.path, heading !== null);
         const chunks = await chunkDocumentByTokensWithLlm(
           llm,
           doc.body,
           undefined, undefined, undefined,
           doc.path,
-          options?.chunkStrategy,
+          chunkStrategy,
           session.signal,
           title,
         );
@@ -483,6 +483,7 @@ async function embedWithIndexLockHeld(
           batchChunks.push({
             hash: doc.hash,
             path: doc.path,
+            pathKey,
             title: chunks[seq]!.header || title,
             text: chunks[seq]!.text,
             seq,
@@ -503,16 +504,31 @@ async function embedWithIndexLockHeld(
         continue;
       }
 
-      if (!vectorTableInitialized) {
+      if (!inputFingerprint) {
         const firstChunk = batchChunks[0]!;
         const firstText = formatDocForEmbedding(firstChunk.text, firstChunk.title, embedModelUri);
         const firstResult = await session.embed(firstText, { model });
         if (!firstResult) {
           throw new Error("Failed to get embedding dimensions from first chunk");
         }
-        store.ensureVecTable(firstResult.embedding.length);
-        vectorTableInitialized = true;
+        session.signal.throwIfAborted();
+        assertNoForeignTransaction();
+        const dimensions = firstResult.embedding.length;
+        store.ensureVecTable(dimensions);
+        inputFingerprint = vectorFingerprint(model, llm.embedModelRevision, dimensions, chunkStrategy);
+        if (collection !== undefined && compatible && inputFingerprint !== priorFingerprint) {
+          throw new IndexError('INDEX_INCOMPATIBLE', 'Embedding model changed during scoped embed');
+        }
+        if (!compatible || inputFingerprint !== priorFingerprint) pendingConfig = `${dimensions}:${chunkStrategy}:${inputFingerprint}`;
       }
+      assertNoForeignTransaction();
+      db.transaction(() => {
+        const clear = db.prepare('DELETE FROM content_vectors WHERE hash = ?');
+        for (const hash of expectedChunksByHash.keys()) {
+          deletePartitionRowsOfHash(db, hash);
+          clear.run(hash);
+        }
+      }).immediate();
 
       const totalBatchChunkBytes = batchChunks.reduce((sum, chunk) => sum + chunk.bytes, 0);
       let batchChunkBytesProcessed = 0;
@@ -554,13 +570,15 @@ async function embedWithIndexLockHeld(
               const chunk = chunkBatch[i]!;
               const embedding = embeddings[i];
               if (embedding) {
-                insertEmbedding(db, chunk.hash, chunk.seq, chunk.pos, new Float32Array(embedding.embedding), model, now, chunk.expectedTotalChunks, fingerprint);
+                saveChunk(chunk, embedding.embedding);
                 stored.push(chunk);
               } else {
                 unembedded.push(chunk);
               }
             }
+            if (stored.length) publishConfig();
           }).immediate();
+          if (stored.length) pendingConfig = undefined;
           for (const chunk of stored) {
             chunksEmbedded++;
             successesSinceRetry++;
@@ -570,6 +588,7 @@ async function embedWithIndexLockHeld(
           batchChunkBytesProcessed += chunkBatch.reduce((sum, chunk) => sum + chunk.bytes, 0);
           await retryFailedChunks();
         } catch (error) {
+          options?.signal?.throwIfAborted();
           // Batch failed — try individual embeddings as fallback. If an
           // individual retry succeeds, any prior failure for that chunk is
           // cleared, so the visible error count reflects outstanding failures.
@@ -736,8 +755,8 @@ export async function maybeAdoptLegacyEmbeddingFingerprint(store: IndexingStore,
       return { checked: true, adopted: 0, reason: `legacy sample differs from current fingerprint (nearest ${nearestHashSeq}, distance ${nearest.distance.toFixed(6)})` };
     }
 
-    const update = withLazyContentVectorMigration(db, () => db.prepare(`UPDATE content_vectors SET embed_fingerprint = ? WHERE model = ? AND embed_fingerprint = ''`).run(fingerprint, model));
-    return { checked: true, adopted: update.changes, reason: `sample ${expectedHashSeq} matched current fingerprint at distance ${nearest.distance.toFixed(6)}` };
+    withLazyContentVectorMigration(db, () => db.prepare(`UPDATE content_vectors SET embed_fingerprint = ? WHERE model = ? AND embed_fingerprint = ''`).run(fingerprint, model));
+    return { checked: true, adopted: directChanges(db), reason: `sample ${expectedHashSeq} matched current fingerprint at distance ${nearest.distance.toFixed(6)}` };
   });
 }
 
@@ -766,6 +785,7 @@ export async function maybeAdoptLegacyEmbeddingFingerprint(store: IndexingStore,
  * embed can recreate it with the current dimensions.
  */
 export function clearAllEmbeddings(db: Database, collection?: string): void {
+  assertWritable(db);
   const lock = acquireEmbedLockForDb(db);
   try {
     clearEmbeddingsWithIndexLockHeld(db, collection);

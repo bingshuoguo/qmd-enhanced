@@ -290,7 +290,7 @@ export type MissingPartitionRow = { hash: string; seq: number; collection: strin
  * holding it, a chunk to embed again.
  */
 export function missingPartitionRows(db: Database, collection?: string): MissingPartitionRow[] {
-  const filter = collection ? `AND collection = ?` : ``;
+  const filter = collection !== undefined ? `AND collection = ?` : ``;
   return db.prepare(`
     SELECT cv.hash, cv.seq, d.collection
     FROM content_vectors cv
@@ -299,5 +299,5 @@ export function missingPartitionRows(db: Database, collection?: string): Missing
     LEFT JOIN ${VEC_ROWS_TABLE} vr ON vr.hash = cv.hash AND vr.seq = cv.seq AND vr.collection_id = ci.id
     WHERE vr.id IS NULL
     ORDER BY cv.hash, cv.seq, d.collection
-  `).all(...(collection ? [collection] : [])) as MissingPartitionRow[];
+  `).all(...(collection !== undefined ? [collection] : [])) as MissingPartitionRow[];
 }

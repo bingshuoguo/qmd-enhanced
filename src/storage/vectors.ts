@@ -71,7 +71,7 @@ export function getHashesForEmbedding(db: Database, model: string = DEFAULT_EMBE
 
 /** The clear itself; clearAllEmbeddings() owns the index lock. */
 export function clearEmbeddingsWithIndexLockHeld(db: Database, collection?: string): void {
-  if (!collection) {
+  if (collection === undefined) {
     db.transaction(() => {
       db.exec(`DELETE FROM content_vectors`);
       dropVectorIndex(db);
@@ -181,12 +181,13 @@ export function insertEmbedding(
   model: string,
   embeddedAt: string,
   totalChunks: number = 1,
-  fingerprint: string = getEmbeddingFingerprint(model)
+  fingerprint: string = getEmbeddingFingerprint(model),
+  input: string | null = null,
 ): void {
   withLazyContentVectorMigration(db, () => {
     db.transaction(() => {
-      db.prepare(`INSERT OR REPLACE INTO content_vectors (hash, seq, pos, model, embed_fingerprint, total_chunks, embedded_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(hash, seq, pos, model, fingerprint, totalChunks, embeddedAt);
+      db.prepare(`INSERT OR REPLACE INTO content_vectors (hash, seq, pos, model, embed_fingerprint, total_chunks, embedded_at, vector_input) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(hash, seq, pos, model, fingerprint, totalChunks, embeddedAt, input);
       for (const collection of activeCollectionsOfHash(db, hash)) {
         upsertPartitionVector(db, hash, seq, allocateCollectionId(db, collection), embedding);
       }

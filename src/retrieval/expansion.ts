@@ -5,7 +5,7 @@
 
 import { type ExpandedQuery } from "../core/results.js";
 import { DEFAULT_GENERATE_MODEL_URI } from "../core/model-presets.js";
-import { type Database } from "../storage/db.js";
+import { type Database, isReadOnly } from "../storage/db.js";
 import { LlamaCpp, getDefaultLlamaCpp } from "../runtime/llm.js";
 import { getCacheKey, getCachedResult, setCachedResult } from "../storage/cache.js";
 import { containsCjk } from "../core/text.js";
@@ -71,6 +71,7 @@ export async function expandQuery(query: string, model: string = DEFAULT_GENERAT
  * would replay the same misses on every warm repeat of the query.
  */
 export function deleteExpansionCacheEntry(db: Database, query: string, model: string = DEFAULT_GENERATE_MODEL_URI): void {
+  if (isReadOnly(db)) return;
   const cacheKey = getCacheKey("expandQuery", { query, model });
   db.prepare(`DELETE FROM llm_cache WHERE hash = ?`).run(cacheKey);
 }

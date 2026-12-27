@@ -11,12 +11,33 @@
  * SQLite build before creating any database instances.
  */
 
+import { existsSync } from 'node:fs';
+import { IndexError } from '../core/index-error.js';
+
 export const isBun = "Bun" in globalThis;
 
 export type SQLiteValue = string | number | bigint | Buffer | Uint8Array | Float32Array | null;
 export type SQLiteParams = readonly SQLiteValue[];
 
-type DatabaseConstructor = new (path: string) => Database;
+type DatabaseConstructor = new (path: string, options?: { readonly: boolean; fileMustExist?: boolean }) => Database;
+const readers = new WeakSet<Database>();
+
+export function isReadOnly(db: Database): boolean {
+  return readers.has(db);
+}
+
+export function assertWritable(db: Database): void {
+  if (isReadOnly(db)) throw new IndexError('READ_ONLY', 'Cannot modify a read-only index');
+}
+
+export function indexRevision(db: Database): string | undefined {
+  return db.prepare("SELECT value FROM store_config WHERE key = 'index_revision'").get<{ value: string }>()?.value;
+}
+
+export function directChanges(db: Database): number {
+  return db.prepare('SELECT changes() AS count').get<{ count: number }>()!.count;
+}
+
 type LoadableSqliteDatabase = Pick<Database, "loadExtension">;
 
 let _Database: DatabaseConstructor;
@@ -58,8 +79,12 @@ if (isBun) {
 } else {
   // Dual-runtime: better-sqlite3 matches Database at runtime; published types do not share an interface with bun:sqlite.
   _Database = (await import("better-sqlite3")).default as DatabaseConstructor;
-  const sqliteVec = await import("sqlite-vec");
-  _sqliteVecLoad = (db: LoadableSqliteDatabase) => sqliteVec.load(db as Parameters<typeof sqliteVec.load>[0]);
+  try {
+    const sqliteVec = await import("sqlite-vec");
+    _sqliteVecLoad = (db: LoadableSqliteDatabase) => sqliteVec.load(db as Parameters<typeof sqliteVec.load>[0]);
+  } catch {
+    _sqliteVecLoad = null;
+  }
 }
 
 /** True for SQLite's lock-contention errors (`SQLITE_BUSY*`, "database is locked"). */
@@ -115,7 +140,21 @@ function enableWal(db: Database, budgetMs: number): void {
  * restores the upstream fail-fast behaviour). See
  * https://bun.sh/docs/api/sqlite#busy-timeout.
  */
-export function openDatabase(path: string): Database {
+export function openDatabase(path: string, readOnly = false): Database {
+  if (readOnly) {
+    if (!existsSync(path)) throw new IndexError('INDEX_MISSING', `Index does not exist: ${path}`);
+    let reader: Database | undefined;
+    try {
+      reader = new _Database(path, isBun ? { readonly: true } : { readonly: true, fileMustExist: true });
+      reader.exec('PRAGMA query_only = ON');
+      reader.prepare('SELECT name FROM sqlite_master LIMIT 1').get();
+      readers.add(reader);
+      return reader;
+    } catch (cause) {
+      reader?.close();
+      throw new IndexError('READ_ONLY_UNAVAILABLE', `Cannot open read-only index: ${path}`, { cause });
+    }
+  }
   const db = new _Database(path) as Database;
   const raw = process.env.QMD_SQLITE_BUSY_TIMEOUT;
   const parsed = raw !== undefined && raw !== "" ? Number(raw) : Number.NaN;

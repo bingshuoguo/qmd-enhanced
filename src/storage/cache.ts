@@ -3,7 +3,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { type Database } from "./db.js";
+import { type Database, isReadOnly } from "./db.js";
 
 export type CacheKeyBody = {
   query?: string;
@@ -27,6 +27,7 @@ export function getCachedResult(db: Database, cacheKey: string): string | null {
 }
 
 export function setCachedResult(db: Database, cacheKey: string, result: string): void {
+  if (isReadOnly(db)) return;
   const now = new Date().toISOString();
   db.prepare(`INSERT OR REPLACE INTO llm_cache (hash, result, created_at) VALUES (?, ?, ?)`).run(cacheKey, result, now);
   if (Math.random() < 0.01) {

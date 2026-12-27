@@ -63,6 +63,7 @@ import {
 } from "../../storage/queries.js";
 import {
   getHashesNeedingEmbedding,
+  hasUnverifiedVectors,
   getEmbeddingVectorSamples,
 } from "../../storage/health.js";
 import {
@@ -163,6 +164,9 @@ export async function showStatus(): Promise<void> {
   }
   if (needsEmbedding > 0) {
     console.log(`  ${c.yellow}Pending:  ${needsEmbedding} need embedding${c.reset} (run 'qmde embed')`);
+  }
+  if (hasUnverifiedVectors(db)) {
+    console.log(`  ${c.yellow}Unverified vectors: run 'qmde embed' to rebuild after upgrade${c.reset}`);
   }
   const metadataKeyCount = countMetadataKeys(db);
   if (metadataKeyCount > 0) {

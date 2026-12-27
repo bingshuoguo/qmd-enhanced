@@ -65,7 +65,7 @@ export const CHUNK_OVERLAP_CHARS = CHUNK_OVERLAP_TOKENS * 4;  // 540 chars
 export const CHUNK_WINDOW_TOKENS = 200;
 export const CHUNK_WINDOW_CHARS = CHUNK_WINDOW_TOKENS * 4;  // 800 chars
 
-export function getEmbeddingFingerprint(model: string = DEFAULT_EMBED_MODEL_URI): string {
+function embeddingContract(model: string): string[] {
   const isRemote = model.startsWith("remote-openai:");
   const parts = [
     `model:${model}`,
@@ -78,6 +78,17 @@ export function getEmbeddingFingerprint(model: string = DEFAULT_EMBED_MODEL_URI)
     parts.push(`chunker_v:${CHUNKER_VERSION}`);
     parts.push(`chunk_header_v:${CHUNK_HEADER_VERSION}`);
   }
-  const digest = createHash("sha256").update(parts.join("\n")).digest("hex");
-  return isRemote ? digest : digest.slice(0, 6);
+  return parts;
+}
+
+export function getEmbeddingFingerprint(model: string = DEFAULT_EMBED_MODEL_URI): string {
+  const digest = createHash("sha256").update(embeddingContract(model).join("\n")).digest("hex");
+  return model.startsWith("remote-openai:") ? digest : digest.slice(0, 6);
+}
+
+export function vectorFingerprint(model: string, revision: string | undefined, dimensions: number, strategy: string): string {
+  return createHash('sha256').update(JSON.stringify([
+    'qmde-v2', embeddingContract(model), revision, dimensions, strategy,
+    CHUNK_WINDOW_TOKENS, CHUNKER_VERSION, CHUNK_HEADER_VERSION,
+  ])).digest('hex');
 }

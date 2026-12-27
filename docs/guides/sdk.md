@@ -30,7 +30,7 @@ await store.close()
 
 ## Store Creation
 
-`createStore()` requires an explicit `dbPath` — no global defaults are assumed, so it is safe to embed in any application without side effects. Three configuration modes are supported:
+`createStore()` requires an explicit `dbPath`. By default it opens or creates a writable database and runs migrations. Three configuration modes are supported:
 
 ```typescript
 import { createStore } from '@bingshuoguo/qmde'
@@ -55,6 +55,84 @@ const store2 = await createStore({
 // 3. DB-only — reopen a previously configured store
 const store3 = await createStore({ dbPath: './index.sqlite' })
 ```
+
+## Externally managed collections
+
+Pass the **complete** authorized snapshot of one collection, not just changes. The host owns access control and writer ordering. No source directory, glob, file processor or frontmatter extractor is involved. `syncDocuments()` publishes searchable text, not embeddings.
+
+```typescript
+import { createStore } from '@bingshuoguo/qmde'
+import type { IndexDocument, MetadataFilter } from '@bingshuoguo/qmde'
+import { createHash } from 'node:crypto'
+
+const dbPath = './retrieval.sqlite'
+const collection = 'notes'
+const content = 'A veterinarian treats injured puppies and sick dogs.'
+const contentHash = createHash('sha256').update(content).digest('hex')
+const documents: IndexDocument[] = [{
+  path: 'build/care.md', title: 'Animal care', content,
+  metadata: { topic: 'pets', contentHash },
+}]
+const writer = await createStore({ dbPath })
+try {
+  console.log(await writer.syncDocuments({
+    collection, documents, indexMetadata: { generation: 'v1' },
+  }))
+  const result = await writer.embed({ collection })
+  if (result.errors) console.warn(result.failures)
+} finally {
+  await writer.close()
+}
+
+const reader = await createStore({ dbPath, readOnly: true })
+try {
+  const query = 'canine medical care'
+  const filter: MetadataFilter = { operator: 'and', operands: [
+    { field: 'topic', operator: 'eq', value: 'pets' },
+    { field: 'contentHash', operator: 'eq', value: contentHash },
+  ] }
+  console.log(await reader.getIndexMetadata({ collection }))
+  const health = await reader.getVectorHealth({ collection })
+  const hits = !health.activeDocuments ? [] : health.ready
+    ? await reader.search({ query, collection, filter })
+    : await reader.searchLex(query, { collection, filter })
+  for (const hit of hits) {
+    const path = 'file' in hit ? hit.file : hit.filepath
+    console.log(path, hit.metadata?.contentHash, hit.score, await reader.get(path))
+  }
+} finally {
+  await reader.close()
+}
+```
+
+### Publication and identity
+
+- `documents` accepts an iterable or async iterable. `[]` deactivates every path in this collection. To abandon an incomplete enumeration, **throw or abort** rather than returning early. Input is staged in a SQLite TEMP table before taking the index embed lock. One write transaction publishes document changes, FTS, metadata and the optional `indexMetadata` object. A failed iteration, validation, cancellation before commit or failed transaction leaves the previous snapshot intact. Retry `EmbedLockBusyError` after the other writer finishes. No transaction spans model calls.
+- `indexMetadata` is an opaque JSON object, replaced in full when supplied and retained when omitted. Object key order is ignored recursively; array order matters. `getIndexMetadata({ collection })` returns `null` if unset. An empty collection retains its registration and metadata. A new generation does **not** certify vector readiness.
+- Paths are unique, case-sensitive POSIX relative paths, not filesystem names to resolve. Hidden paths and `build`, `dist`, `vendor` are accepted. Empty segments, `.`/`..`, drive prefixes, backslashes, `?`, line breaks, NUL, trailing whitespace and `:line` numeric suffixes are rejected. Supply nonblank text; `title` defaults to the extracted title. Omitted document metadata means `{}`. [Metadata types and limits](./metadata.md) apply. An invalid document rejects the entire snapshot; no scanner size cutoff is applied.
+- `total = added + updated + unchanged` counts active logical paths after commit. `removed` counts previously active paths now absent. Changing just display title or metadata counts as `updated` but reuses embeddings. Identical bodies share a hash; use `qmd://collection/path` (`file` on Hybrid, `filepath` on lexical/vector results), **not** `docid`, as identity. Any host digest is ordinary metadata.
+- `listCollections()` includes these collections with empty filesystem path and pattern. `update()` only scans file collections. Explicit scans, file registration or renames conflicting with external ownership fail. Use `renameCollection` or `removeCollection` for explicit lifecycle changes.
+
+### Read-only connections
+
+`readOnly: true` uses native read-only SQLite on Node and Bun. It never creates, migrates, repairs or synchronizes the index from config. Existing inference cache entries can be read; misses run inference without persisting or evicting results. Writable SDK operations reject before consuming input. Opening, reading status and BM25 do not load models. Model files are separate: pre-stage all models for offline use, or inject `llm` and dispose it yourself after closing every store.
+
+Keep the live database and its WAL together. SQLite can manage `-wal` and `-shm` in a writable directory. In a read-only directory, provide existing readable sidecars for a WAL database. There is no immutable or writable fallback. Separate SDK calls can observe different commits. Hybrid checks a database-wide index revision before and after retrieval. If a qmde writer commits an index change during the query, retry `INDEX_CHANGED` with a fresh health check. Cache writes, rolled-back transactions and unchanged snapshots do not advance this revision.
+
+Upgrade all writers together. Older writers do not advance the revision. Each committed embedding batch can require a retry, so check health after long rebuilds finish.
+
+`IndexError.code`: `INVALID_DOCUMENTS`, `COLLECTION_CONFLICT`, `INDEX_MISSING`, `INDEX_INCOMPATIBLE` (schema or vector space), `READ_ONLY_UNAVAILABLE`, `READ_ONLY`, `INDEX_CHANGED`. Iterator, abort and driver failures may also propagate directly.
+
+### Vector readiness and upgrades
+
+`getVectorHealth({ collection?, model?, chunkStrategy? })` checks a single read snapshot. Omit `collection` for the whole index. Defaults are the Store's embedding model and the recorded strategy; overrides inspect compatibility without changing the database. `search()`'s `chunkStrategy` controls passage selection, not the stored embedding configuration.
+
+- `activeDocuments = indexedDocuments + pendingDocuments + incompleteDocuments`. All counts, including `indexedChunks` and `expectedChunks`, are **per path**. Pending means zero valid chunks, incomplete means some valid chunks but no proof of completeness. `expectedChunks` is `null` if any expected count is unverified.
+- `readable` requires an actual sqlite-vec probe. `ready` requires a nonempty, readable, fully covered scope. Reasons: `empty`, `unreadable`, `unknown_coverage`, `missing_chunks`, `incompatible`, `inconsistent_rows` (extra rows; rebuild with `embed({ force: true })` across the whole database). This checks chunk sequences, model/format compatibility, partition mappings and physical vector presence and dimensions, not model availability or numeric equivalence to a fresh embedding. It reads index records per chunk, without model inference, source reads or re-chunking. For large indexes check at publication boundaries, not necessarily on every request.
+- The `modelFingerprint` is the target configuration digest (or `null` without known dimensions/configuration). It covers the model ID, available local file size/mtime or configured remote identity/revision, vector dimension, query/document formats and chunking contract. Cold checks resolve cached model URIs with downloads disabled. Pin immutable models: metadata is not a checksum of GGUF bytes. Changing expansion or reranking alone does not invalidate embeddings.
+- Shared content uses the smallest active path across collections to derive embedding title and syntax. Moves with the same extension and extracted title reuse vectors without re-reading document bodies. A change to the extension or filename-derived title makes that hash pending. Its old vectors are skipped, not the rest of the search. Lexical matches remain eligible. Run `embed()` to restore vector coverage.
+- `embed()` and `getVectorHealth()` treat only an omitted or `undefined` collection as the whole database. Empty or blank names are rejected even with `force`. Embedding inherits the stored chunk strategy (initially `regex`). A scoped run cannot change the database configuration while other collections have indexed content. Switch models or strategies with a whole-index run, using `force: true` for a dimension change. The new configuration commits with the first stored vector, not the dimension probe. A failed rebuild can still leave incomplete coverage; check health again.
+- Open older indexes **writable first**, then run `await writer.embed()` or `qmde embed` to replace unverified vectors. Both use the same coverage checks. Select the model on `createLlm` or `config.models.embed`, not by relabeling vectors in `embed`. SDK vector and Hybrid searches reject incompatible spaces with `INDEX_INCOMPATIBLE` (HTTP 409 for REST `/query` and `/search`). BM25 remains available. `getStatus().hasVectorIndex` and `getIndexHealth()` retain their older, weaker meanings. Even if `needsEmbedding` is zero, check `getVectorHealth()` before assuming readiness.
 
 ## Search
 
@@ -215,7 +293,7 @@ const result = await store.update({
 // Generate vector embeddings
 const embedResult = await store.embed({
   force: false,          // true to re-embed all chunks
-  chunkStrategy: 'auto', // 'regex' (default) or 'auto' (AST for TS/JS/Py/Go/Rs)
+  chunkStrategy: 'auto', // Omit to reuse the stored strategy (initially 'regex')
   onProgress: ({ current, total, collection }) => {
     console.log(`[${collection}] Embedding ${current}/${total}`)
   },
@@ -244,6 +322,8 @@ import type {
   CollectionConfig,    // Inline collection config shape
   IndexStatus,         // From getStatus()
   IndexHealthInfo,     // From getIndexHealth()
+  IndexDocument, SyncDocumentsOptions, SyncDocumentsResult,
+  VectorHealthOptions, VectorHealth, IndexErrorCode,
 } from '@bingshuoguo/qmde'
 ```
 

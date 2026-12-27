@@ -21,6 +21,7 @@
     "scripts/build.mjs",
     "scripts/check-package-grammars.mjs",
     "scripts/package-smoke.mjs",
+    "scripts/external-sdk.integration.mjs",
     "scripts/test-all.mjs",
     "LICENSE",
     "CHANGELOG.md"

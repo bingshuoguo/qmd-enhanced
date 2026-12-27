@@ -25,6 +25,8 @@ import { cappedBodySql } from "../storage/vectors.js";
 import { compareFilepaths } from "./fts-query.js";
 import { getContextForFile } from "../storage/contexts.js";
 import { parseMetadataJson } from "../storage/metadata-store.js";
+import { matchesVectorPath, vectorTarget } from '../storage/vector-health.js';
+import { IndexError } from '../core/index-error.js';
 
 /** sqlite-vec rejects k above this in MATCH queries (v0.1.9). */
 const SQLITE_VEC_MAX_K = 4096;
@@ -179,6 +181,8 @@ function vecDocumentResolver(db: Database, filter?: MetadataFilter, pathPrefix?:
       vr.id AS rowid,
       cv.hash,
       cv.pos,
+      substr(cv.vector_input, instr(cv.vector_input, ':') + length(cv.total_chunks) + 2) AS pathKey,
+      (SELECT MIN(path) FROM documents WHERE hash = vr.hash AND active = 1) AS representative,
       'qmd://' || d.collection || '/' || d.path as filepath,
       d.collection || '/' || d.path as display_path,
       d.title,
@@ -195,9 +199,11 @@ function vecDocumentResolver(db: Database, filter?: MetadataFilter, pathPrefix?:
   return (matches) => {
     if (matches.length === 0) return [];
     const distanceByRowid = new Map(matches.map(r => [r.rowid, r.distance]));
-    const rows = statement.all(rowidList(matches.map(r => r.rowid)), ...(scope?.params ?? [])) as Omit<VecDocumentMatch, "distance">[];
+    const rows = statement.all(rowidList(matches.map(r => r.rowid)), ...(scope?.params ?? [])) as
+      (Omit<VecDocumentMatch, "distance"> & { pathKey: string | null; representative: string })[];
     const best = new Map<string, VecDocumentMatch>();
     for (const row of rows) {
+      if (row.pathKey !== null && !matchesVectorPath(row.representative, row.pathKey)) continue;
       const distance = distanceByRowid.get(row.rowid) ?? 1;
       const existing = best.get(row.filepath);
       if (!existing || distance < existing.distance) best.set(row.filepath, { ...row, distance });
@@ -228,7 +234,7 @@ function nearestVecDocuments(
 }
 
 /** Enforce remote spaces in KNN scope without changing local-to-local compatibility. */
-export function assertRemoteEmbeddingBoundary(db: Database, model: string, collectionName?: string | readonly string[], filter?: MetadataFilter, pathPrefix?: string): void {
+export function assertRemoteEmbeddingBoundary(db: Database, model: string, collectionName?: string | readonly string[], filter?: MetadataFilter, pathPrefix?: string, verifyWith?: LlamaCpp): void {
   if (!hasVectorIndex(db)) return;
   const names = scopedCollectionNames(collectionName);
   const ids = names ? Array.from(resolveCollectionIds(db, names).values()) : undefined;
@@ -244,8 +250,13 @@ export function assertRemoteEmbeddingBoundary(db: Database, model: string, colle
     conditions.push(`vr.id IN (SELECT vr.id ${eligible.sql})`);
     params.push(...eligible.params);
   }
-  conditions.push(`EXISTS (SELECT 1 FROM ${VEC_TABLE} v WHERE v.rowid = vr.id)`);
-  if (model.startsWith("remote-openai:")) {
+  const target = verifyWith && vectorTarget(db, verifyWith, { model });
+  if (target) {
+    conditions.push(`(cv.model IS NOT ? OR cv.embed_fingerprint IS NOT ? OR cv.total_chunks < 1
+      OR cv.seq < 0 OR cv.seq >= cv.total_chunks OR (cv.vector_input GLOB
+        (? || ':' || cv.total_chunks || ':[cp]:*')) IS NOT 1)`);
+    params.push(model, target.legacy, target.compatible ? target.fingerprint : null);
+  } else if (model.startsWith("remote-openai:")) {
     conditions.push("(cv.model IS NULL OR cv.model != ? OR cv.embed_fingerprint != ?)");
     params.push(model, getEmbeddingFingerprint(model));
   } else {
@@ -253,26 +264,26 @@ export function assertRemoteEmbeddingBoundary(db: Database, model: string, colle
     // a local query must never rank a remote embedding space (or load ML first).
     conditions.push("cv.model GLOB 'remote-openai:*'");
   }
-  const foreign = withLazyContentVectorMigration(db, () => db.prepare(`
-    SELECT 1 FROM ${VEC_ROWS_TABLE} vr
+  conditions.push(`EXISTS (SELECT 1 FROM ${VEC_TABLE} v WHERE v.rowid = vr.id)`);
+  const from = `FROM ${VEC_ROWS_TABLE} vr
     LEFT JOIN content_vectors cv ON cv.hash = vr.hash AND cv.seq = vr.seq
-    WHERE ${conditions.join(" AND ")} LIMIT 1
-  `).get(...params));
-  if (foreign) throw new Error("Vector space mismatch; re-embed the selected collections with the configured model");
+    WHERE ${conditions.join(" AND ")}`;
+  const foreign = withLazyContentVectorMigration(db, () => db.prepare(`SELECT 1 ${from} LIMIT 1`).get(...params));
+  if (foreign) throw new IndexError('INDEX_INCOMPATIBLE', "Vector space mismatch; run 'qmde embed' with the configured model to rebuild unverified or incompatible vectors");
 }
 
-export async function searchVec(db: Database, query: string, model: string, limit: number = 20, collectionName?: string | readonly string[], session?: ILLMSession, precomputedEmbedding?: number[], llm?: LlamaCpp, filter?: MetadataFilter, pathPrefix?: string): Promise<SearchResult[]> {
+export async function searchVec(db: Database, query: string, model: string, limit: number = 20, collectionName?: string | readonly string[], session?: ILLMSession, precomputedEmbedding?: number[], llm?: LlamaCpp, filter?: MetadataFilter, pathPrefix?: string, verify = false): Promise<SearchResult[]> {
   if (!hasVectorIndex(db)) return [];
   // No read transaction spans HTTP. Fail before paying for a query, then
   // recheck after the await in the SAME snapshot as KNN and document resolution.
-  assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix);
+  assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix, verify ? llm : undefined);
   const embedding = precomputedEmbedding ?? await getEmbedding(query, model, true, session, llm);
   if (!embedding) return [];
   session?.signal.throwIfAborted();
 
   return db.transaction(() => {
     if (!hasVectorIndex(db)) return [];
-    assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix);
+    assertRemoteEmbeddingBoundary(db, model, collectionName, filter, pathPrefix, verify ? llm : undefined);
     return searchVecSnapshot(db, embedding, limit, collectionName, filter, pathPrefix);
   })();
 }

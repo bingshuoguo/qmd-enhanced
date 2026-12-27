@@ -229,6 +229,8 @@ HTTP endpoints: `POST /mcp` (Streamable HTTP), `POST /query` (alias `/search`), 
 
 ### SDK / Library Usage
 
+Already own your documents? [Sync a complete snapshot](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md#externally-managed-collections) with `syncDocuments()`, run `embed()` separately, then check `getVectorHealth()` from a `readOnly: true` Store. No source directory is required.
+
 See [docs/guides/sdk.md](https://github.com/bingshuoguo/qmd-enhanced/blob/main/docs/guides/sdk.md) for the complete API, types, and lifecycle reference.
 
 ```sh

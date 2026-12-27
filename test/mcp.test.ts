@@ -1339,9 +1339,34 @@ describe("MCP HTTP Transport — 2026-07-28 protocol", () => {
     expect(json.result.cacheScope).toBe("private");
     expect(json.result.supportedVersions).toEqual(expect.arrayContaining([MCP_2026]));
     expect(json.result.capabilities?.tools).toBeDefined();
+    expect(json.result.instructions).toMatch(/Unverified vectors.*qmde embed/);
     const serverInfo = json.result._meta?.["io.modelcontextprotocol/serverInfo"]
       ?? json.result.serverInfo;
     expect(serverInfo?.name).toBe("qmd");
+  });
+
+  test("status and query tools show the recovery command for unverified vectors", async () => {
+    for (const name of ["status", "query"]) {
+      const args = name === "query" ? { searches: [{ type: "vec", query: "legacy" }] } : {};
+      const { json } = await postMcp(
+        { jsonrpc: "2.0", id: 31, method: "tools/call", params: { name, arguments: args, _meta: mcp2026Meta } },
+        { "MCP-Protocol-Version": MCP_2026, "Mcp-Method": "tools/call", "Mcp-Name": name },
+      );
+      expect(json.result?.content[0].text).toContain("qmde embed");
+      if (name === "query") expect(json.result.isError).toBe(true);
+    }
+  });
+
+  test("REST vector queries explain how to upgrade legacy embeddings before inference", async () => {
+    for (const endpoint of ["query", "search"]) {
+      const response = await fetch(`${baseUrl}/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ searches: [{ type: "vec", query: "legacy" }] }),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "INDEX_INCOMPATIBLE", error: expect.stringContaining("qmde embed") });
+    }
   });
 
   test("tools/list is sessionless, deterministic, and carries cache hints", async () => {

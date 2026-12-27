@@ -13,7 +13,7 @@
  *   const store = createStore();
  */
 
-import { openDatabase } from "./storage/db.js";
+import { assertWritable, openDatabase } from "./storage/db.js";
 import type { Database } from "./storage/db.js";
 import { parseVirtualPath, buildVirtualPath, isVirtualPath } from "./core/paths.js";
 import {
@@ -180,8 +180,13 @@ export type Store = {
  */
 export function createStore(dbPath?: string, options?: CreateStoreOptions): Store {
   const resolvedPath = dbPath || getDefaultDbPath();
-  const db = openDatabase(resolvedPath);
-  initializeDatabase(db, options);
+  const db = openDatabase(resolvedPath, options?.readOnly);
+  try {
+    initializeDatabase(db, options);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   const store: Store = {
     db,
@@ -198,8 +203,8 @@ export function createStore(dbPath?: string, options?: CreateStoreOptions): Stor
     // Caching
     getCacheKey,
     getCachedResult: (cacheKey: string) => getCachedResult(db, cacheKey),
-    setCachedResult: (cacheKey: string, result: string) => setCachedResult(db, cacheKey, result),
-    clearCache: () => clearCache(db),
+    setCachedResult: (cacheKey: string, result: string) => { assertWritable(db); setCachedResult(db, cacheKey, result); },
+    clearCache: () => { assertWritable(db); clearCache(db); },
 
     // Cleanup and maintenance
     deleteLLMCache: () => deleteLLMCache(db),

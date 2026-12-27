@@ -17,6 +17,15 @@
  *   await store.close()
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { assertWritable, indexRevision } from './storage/db.js';
+import { withLazyContentVectorMigration } from './storage/schema.js';
+import { IndexError } from './core/index-error.js';
+import { getVectorHealth, prepareVectorCheck, type VectorHealth, type VectorHealthOptions } from './storage/vector-health.js';
+import { assertRemoteEmbeddingBoundary, searchVec } from './retrieval/vector-search.js';
+export type { VectorHealth, VectorHealthOptions } from './storage/vector-health.js';
+import { syncDocuments, type SyncDocumentsOptions, type SyncDocumentsResult } from './indexing/external.js';
+export type { IndexDocument, SyncDocumentsOptions, SyncDocumentsResult } from './indexing/external.js';
+export { IndexError, type IndexErrorCode } from './core/index-error.js';
 
 import {
   createStore as createStoreInternal,
@@ -104,6 +113,9 @@ import {
 } from "./storage/vectors.js";
 import {
   listCollections as storeListCollections,
+  assertFileCollection,
+  isExternalCollection,
+  getIndexMetadata,
   syncConfigToDb,
   invalidateConfigHash,
   getStoreCollections,
@@ -412,6 +424,7 @@ export function createLlm(options?: SharedLlmOptions): LlamaCpp {
  * closing one never rebinds another.
  */
 export interface StoreOptions {
+  readOnly?: boolean;
   /** Path to the SQLite database file */
   dbPath: string;
   /** Path to a YAML config file owned by this store (mutually exclusive with `config`) */
@@ -552,6 +565,9 @@ export interface QMDStore {
 
   // ── Indexing ────────────────────────────────────────────────────────
 
+  syncDocuments(options: SyncDocumentsOptions): Promise<SyncDocumentsResult>;
+  getIndexMetadata(options: { collection: string }): Promise<Record<string, unknown> | null>;
+
   /** Re-index collections by scanning the filesystem */
   update(options?: {
     processors?: Record<string, DocumentProcessor>;
@@ -588,6 +604,7 @@ export interface QMDStore {
 
   /** Get index health info (stale embeddings, etc.) */
   getIndexHealth(): Promise<IndexHealthInfo>;
+  getVectorHealth(options?: VectorHealthOptions): Promise<VectorHealth>;
 
   // ── Lifecycle ───────────────────────────────────────────────────────
 
@@ -783,6 +800,7 @@ class StoreOperationLifecycle {
  * ```
  */
 export async function createStore(options: StoreOptions): Promise<QMDStore> {
+  if (options.readOnly !== undefined && typeof options.readOnly !== 'boolean') throw new TypeError('readOnly must be boolean');
   if (!options.dbPath) {
     throw new Error("dbPath is required");
   }
@@ -839,21 +857,49 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     });
     ownsLlm = true;
   }
-  const internal = createStoreInternal(options.dbPath);
-  const db = internal.db;
+  const readOnly = options.readOnly === true;
+  let opened: InternalStore | undefined;
 
   // Seed SQLite from the configuration that is authoritative now, read under
   // the config lock. A lock-free read and a later sync would delete a
   // collection another process published in between, and stamp the stale
   // document's hash over the result. An inline snapshot is process-local: it
   // has no file to serialize on and is applied as given.
-  configScope?.withLockedConfig((authoritative) => syncConfigToDb(db, authoritative));
+  try {
+    const store = createStoreInternal(options.dbPath, { readOnly });
+    opened = store;
+    if (!readOnly) {
+      withLazyContentVectorMigration(store.db, () => store.db.prepare(
+        'SELECT seq, pos, model, embed_fingerprint, total_chunks, embedded_at FROM content_vectors LIMIT 0'
+      ).get());
+      configScope?.withLockedConfig((authoritative) => syncConfigToDb(store.db, authoritative));
+    }
+  } catch (error) {
+    opened?.close();
+    configScope?.close();
+    if (ownsLlm) await llm.dispose();
+    throw error;
+  }
+  const internal = opened;
+  const db = internal.db;
   internal.llm = llm;
 
   // Every operation this store exposes is admitted here before it touches the
   // database or the LLM, so close() can drain them instead of racing them.
   const lifecycle = new StoreOperationLifecycle();
   const admit = <T>(operation: string, fn: () => Promise<T>): Promise<T> => lifecycle.run(operation, fn);
+  const write = <T>(operation: string, fn: () => Promise<T>) => admit(operation, async () => {
+    assertWritable(db);
+    return fn();
+  });
+  const search = <T>(fn: () => Promise<T>) => admit('search', async () => {
+    const version = indexRevision(db);
+    const results = await fn();
+    if (indexRevision(db) !== version) {
+      throw new IndexError('INDEX_CHANGED', 'Index changed during search; retry the query');
+    }
+    return results;
+  });
 
   // Mirror half of a configuration mutation. It runs after this store's config
   // scope published the change and while that scope still holds the config
@@ -898,7 +944,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     dbPath: internal.dbPath,
 
     // Search
-    search: (opts) => admit("search", async () => {
+    search: (opts) => search(async () => {
       opts.signal?.throwIfAborted();
       if (!opts.query && !opts.queries) {
         throw new Error("search() requires either 'query' or 'queries'");
@@ -914,6 +960,11 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       // strict validation used by CLI, MCP, and HTTP before compiling SQL.
       const filter = opts.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
       if (opts.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
+
+      if (!opts.queries || opts.queries.some(item => item.type !== 'lex')) {
+        await prepareVectorCheck(db, llm);
+        assertRemoteEmbeddingBoundary(db, llm.embedModelName, collections.length ? collections : undefined, filter, opts.pathPrefix, llm);
+      }
 
       if (opts.queries) {
         // Pre-expanded queries — use structuredSearch
@@ -950,13 +1001,14 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     searchLex: (q, opts) => admit("searchLex", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
       if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
-      return internal.searchFTS(q, opts?.limit, opts?.collection, filter, opts?.pathPrefix);
+      return db.transaction(() => internal.searchFTS(q, opts?.limit, opts?.collection, filter, opts?.pathPrefix))();
     }),
     searchVector: (q, opts) => admit("searchVector", async () => {
       const filter = opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter);
       if (opts?.pathPrefix !== undefined) compilePathPrefixFilter(opts.pathPrefix);
+      await prepareVectorCheck(db, llm);
       return withLLMSessionForLlm(llm, session =>
-        internal.searchVec(q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, filter, opts?.pathPrefix),
+        searchVec(db, q, llm.embedModelName, opts?.limit, opts?.collection, session, undefined, llm, filter, opts?.pathPrefix, true),
         { signal: opts?.signal, name: "searchVector" });
     }),
     expandQuery: (q) => admit("expandQuery", async () => internal.expandQuery(q)),
@@ -972,7 +1024,8 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     // mutation publishes it first and mirrors the result into SQLite under the
     // same config lock. The old order (SQLite first) left a database-only edit
     // behind whenever the config write failed.
-    addCollection: (name, opts) => admit("addCollection", async () => {
+    addCollection: (name, opts) => write("addCollection", async () => {
+      assertFileCollection(db, name);
       if (opts.ignore !== undefined) {
         if (!Array.isArray(opts.ignore) || !opts.ignore.every((p): p is string => typeof p === "string")) {
           throw new Error("Collection ignore patterns must be an array of strings");
@@ -1017,7 +1070,11 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         }).immediate();
       }
     }),
-    removeCollection: (name) => admit("removeCollection", async () => {
+    removeCollection: (name) => write("removeCollection", async () => {
+      if (isExternalCollection(db, name)) {
+        removeIndexedCollection(db, name);
+        return true;
+      }
       const removeFromDb = (): boolean => {
         // Full removal whenever the index still holds anything under this name:
         // a config sync may already have dropped the row from an already
@@ -1030,7 +1087,11 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       if (!configScope) return removeFromDb();
       return configScope.removeCollection(name, mirrorToDb(removeFromDb));
     }),
-    renameCollection: (oldName, newName) => admit("renameCollection", async () => {
+    renameCollection: (oldName, newName) => write("renameCollection", async () => {
+      if (isExternalCollection(db, oldName)) {
+        renameIndexedCollection(db, oldName, newName);
+        return true;
+      }
       if (!configScope) {
         const processed = hasProcessorMode(db, oldName) || !!getStoreCollection(db, oldName)?.processor;
         if (!processed) return renameStoreCollection(db, oldName, newName);
@@ -1046,30 +1107,30 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       return configScope.renameCollection(oldName, newName, mirrorToDb(() =>
         reconcilePublishedRename(db, oldName, newName)));
     }),
-    listCollections: () => admit("listCollections", async () => storeListCollections(db)),
+    listCollections: () => admit("listCollections", async () => storeListCollections(db, true)),
     listMetadata: (opts) => admit("listMetadata", async () => storeListMetadata(db, {
       ...opts,
       match: opts?.match === undefined ? undefined : parseMetadataMatch(opts.match),
       filter: opts?.filter === undefined ? undefined : parseMetadataFilter(opts.filter),
     })),
     getDefaultCollectionNames: () => admit("getDefaultCollectionNames", async () => {
-      const collections = storeListCollections(db);
+      const collections = storeListCollections(db, true);
       return collections.filter(c => c.includeByDefault).map(c => c.name);
     }),
 
     // Context Management — same order as collections: the configuration is
     // authoritative, SQLite mirrors it under the config lock.
-    addContext: (collectionName, pathPrefix, contextText) => admit("addContext", async () => {
+    addContext: (collectionName, pathPrefix, contextText) => write("addContext", async () => {
       if (!configScope) return updateStoreContext(db, collectionName, pathPrefix, contextText);
       return configScope.addContext(collectionName, pathPrefix, contextText, mirrorToDb(() =>
         updateStoreContext(db, collectionName, pathPrefix, contextText)));
     }),
-    removeContext: (collectionName, pathPrefix) => admit("removeContext", async () => {
+    removeContext: (collectionName, pathPrefix) => write("removeContext", async () => {
       if (!configScope) return removeStoreContext(db, collectionName, pathPrefix);
       return configScope.removeContext(collectionName, pathPrefix, mirrorToDb(() =>
         removeStoreContext(db, collectionName, pathPrefix)));
     }),
-    setGlobalContext: (context) => admit("setGlobalContext", async () => {
+    setGlobalContext: (context) => write("setGlobalContext", async () => {
       const apply = (): void => setStoreGlobalContext(db, context);
       if (configScope) configScope.setGlobalContext(context, mirrorToDb(apply));
       else apply();
@@ -1077,8 +1138,12 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     getGlobalContext: () => admit("getGlobalContext", async () => getStoreGlobalContext(db)),
     listContexts: () => admit("listContexts", async () => getStoreContexts(db)),
 
+    syncDocuments: opts => write('syncDocuments', () => syncDocuments(db, opts)),
+    getIndexMetadata: opts => admit('getIndexMetadata', async () => getIndexMetadata(db, opts.collection)),
+
     // Indexing — reads collections from SQLite
-    update: (updateOpts) => admit("update", async () => {
+    update: (updateOpts) => write("update", async () => {
+      for (const name of updateOpts?.collections ?? []) assertFileCollection(db, name);
       const metadataExtractor = updateOpts?.metadataExtractor !== undefined
         ? snapshotMetadataExtractor(updateOpts.metadataExtractor)
         : defaultMetadataExtractor;
@@ -1136,7 +1201,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       };
     }),
 
-    embed: (embedOpts) => admit("embed", async () => generateEmbeddings(internal, {
+    embed: (embedOpts) => write("embed", async () => generateEmbeddings(internal, {
       signal: embedOpts?.signal,
       force: embedOpts?.force,
       model: embedOpts?.model,
@@ -1148,8 +1213,9 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
     })),
 
     // Index Health
-    getStatus: () => admit("getStatus", async () => internal.getStatus()),
-    getIndexHealth: () => admit("getIndexHealth", async () => internal.getIndexHealth()),
+    getStatus: () => admit("getStatus", async () => db.transaction(() => internal.getStatus())()),
+    getIndexHealth: () => admit("getIndexHealth", async () => db.transaction(() => internal.getIndexHealth())()),
+    getVectorHealth: (options) => admit('getVectorHealth', async () => getVectorHealth(db, llm, options)),
 
     // Lifecycle
     close: () => lifecycle.close(teardown),

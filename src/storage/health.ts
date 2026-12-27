@@ -75,6 +75,11 @@ export function getEmbeddingVectorSamples(db: Database, model: string, fingerpri
   `).all<EmbeddingVectorSample>(model, fingerprint, sampleSize);
 }
 
+export function hasUnverifiedVectors(db: Database): boolean {
+  return !!db.prepare(`SELECT 1 FROM content_vectors cv WHERE cv.vector_input IS NULL
+    AND EXISTS (SELECT 1 FROM documents d WHERE d.hash = cv.hash AND d.active = 1) LIMIT 1`).get();
+}
+
 export function getHashesNeedingEmbedding(db: Database, collection?: string, model: string = DEFAULT_EMBED_MODEL_URI): number {
   const collectionFilter = collection ? `AND d.collection = ?` : ``;
   const fingerprint = getEmbeddingFingerprint(model);

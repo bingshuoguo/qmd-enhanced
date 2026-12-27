@@ -6,7 +6,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { type Database } from "./db.js";
+import { IndexError } from "../core/index-error.js";
+import { directChanges, type Database } from "./db.js";
 import {
   parseVirtualPath,
   resolve,
@@ -149,7 +150,27 @@ export function getStoreContexts(db: Database): Array<{ collection: string; path
   return results;
 }
 
+export function isExternalCollection(db: Database, name: string): boolean {
+  return !!db.prepare('SELECT 1 FROM external_collections WHERE name = ?').get(name);
+}
+
+export function assertFileCollection(db: Database, name: string): void {
+  if (isExternalCollection(db, name)) throw new IndexError('COLLECTION_CONFLICT', `Collection '${name}' is externally managed`);
+}
+
+export function assertExternalName(name: string): void {
+  if (typeof name !== 'string' || !name.trim() || /[\\/?\u0000\r\n\p{Cs}]/u.test(name) || name === '.' || name === '..') {
+    throw new IndexError('INVALID_DOCUMENTS', 'Invalid external collection name');
+  }
+}
+
+export function getIndexMetadata(db: Database, name: string): Record<string, unknown> | null {
+  const row = db.prepare('SELECT index_metadata FROM external_collections WHERE name = ?').get<{ index_metadata: string | null }>(name);
+  return row?.index_metadata ? JSON.parse(row.index_metadata) : null;
+}
+
 export function upsertStoreCollection(db: Database, name: string, collection: Omit<Collection, 'pattern'> & { pattern?: string }): void {
+  assertFileCollection(db, name);
   const spec = collection.processor === undefined ? undefined : copyCommandProcessorSpec(collection.processor);
   if (spec) {
     db.prepare(`INSERT INTO processor_specs(collection, spec) VALUES (?, ?)
@@ -183,6 +204,7 @@ export function deleteStoreCollection(db: Database, name: string): boolean {
 }
 
 export function renameStoreCollection(db: Database, oldName: string, newName: string): boolean {
+  assertFileCollection(db, newName);
   // Check target doesn't exist
   const existing = db.prepare(`SELECT name FROM store_collections WHERE name = ?`).get(newName) as { name: string } | null | undefined;
   if (existing != null) {
@@ -254,6 +276,7 @@ export function invalidateConfigHash(db: Database): void {
  * `config_hash` mismatch makes the next sync repair it.
  */
 export function syncConfigToDb(db: Database, config: CollectionConfig): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS external_collections (name TEXT PRIMARY KEY, index_metadata TEXT)`);
   // Config sync is also used on externally seeded databases before Store opens.
   initializeProcessorSchema(db);
   const configJson = JSON.stringify(config);
@@ -333,8 +356,13 @@ export function getCollectionByName(db: Database, name: string): { name: string;
  * List all collections with document counts from database.
  * Merges store_collections config with database statistics.
  */
-export function listCollections(db: Database): { name: string; pwd: string; glob_pattern: string; doc_count: number; active_count: number; last_modified: string | null; includeByDefault: boolean }[] {
+export function listCollections(db: Database, includeExternal = false): { name: string; pwd: string; glob_pattern: string; doc_count: number; active_count: number; last_modified: string | null; includeByDefault: boolean }[] {
   const collections = getStoreCollections(db);
+  if (includeExternal) {
+    for (const { name } of db.prepare('SELECT name FROM external_collections ORDER BY name').all<{ name: string }>()) {
+      collections.push({ name, path: '', pattern: '' });
+    }
+  }
 
   // Get document counts from database for each collection
   const result = collections.map(coll => {
@@ -431,6 +459,7 @@ export function hasCollectionIndexState(db: Database, name: string): boolean {
  * rename instead.
  */
 export function assertRenameTargetAvailable(db: Database, newName: string): void {
+  assertFileCollection(db, newName);
   if (hasCollectionDocuments(db, newName)) {
     throw new Error(`Collection '${newName}' already exists`);
   }
@@ -496,7 +525,8 @@ export function removeCollection(db: Database, collectionName: string): { delete
   return db.transaction(() => {
     deleteVectorPartition(db, collectionName);
 
-    const docResult = db.prepare(`DELETE FROM documents WHERE collection = ?`).run(collectionName);
+    db.prepare(`DELETE FROM documents WHERE collection = ?`).run(collectionName);
+    const deletedDocs = directChanges(db);
     db.prepare(`DELETE FROM file_sync_state WHERE collection = ?`).run(collectionName);
     db.prepare(`DELETE FROM store_config WHERE key = ?`).run(`metadata_extractor_sig:${collectionName}`);
     removeProcessorState(db, collectionName);
@@ -506,10 +536,11 @@ export function removeCollection(db: Database, collectionName: string): { delete
       WHERE hash NOT IN (SELECT DISTINCT hash FROM documents WHERE active = 1)
     `).run();
 
+    db.prepare('DELETE FROM external_collections WHERE name = ?').run(collectionName);
     deleteStoreCollection(db, collectionName);
 
     return {
-      deletedDocs: docResult.changes,
+      deletedDocs,
       cleanedHashes: cleanupResult.changes,
     };
   }).immediate();
@@ -524,7 +555,16 @@ export function renameCollection(db: Database, oldName: string, newName: string)
   // the documents moved would leave them under a name whose partition id
   // still belongs to the old one, and vector search would miss them.
   db.transaction(() => {
-    renameStoreCollection(db, oldName, newName);
+    if (isExternalCollection(db, oldName)) {
+      assertExternalName(newName);
+      if (getStoreCollection(db, newName) || isExternalCollection(db, newName)) {
+        throw new IndexError('COLLECTION_CONFLICT', `Collection '${newName}' already exists`);
+      }
+      assertRenameTargetAvailable(db, newName);
+      db.prepare('UPDATE external_collections SET name = ? WHERE name = ?').run(newName, oldName);
+    } else {
+      renameStoreCollection(db, oldName, newName);
+    }
     moveCollectionNameInIndex(db, oldName, newName);
   }).immediate();
 }

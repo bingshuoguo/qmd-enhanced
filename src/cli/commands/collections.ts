@@ -56,6 +56,7 @@ import {
   removeCollection,
   deleteStoreCollection,
   hasCollectionIndexState,
+  assertFileCollection,
   assertRenameTargetAvailable,
   reconcilePublishedRename,
   syncConfigToDb,
@@ -428,6 +429,7 @@ export async function collectionAdd(pwd: string, globPattern: string, name?: str
   const mayRefreshTrust = (!snap.processors?.length && !snap.zhDict) || localConfigIsFullyTrusted();
   // Add to YAML config + sync to SQLite
   const { addCollection } = await import("../../config/collections.js");
+  inspectExistingIndex(db => assertFileCollection(db, collName));
   addCollection(collName, pwd, globPattern);
   // The user just typed this path, so it needs no separate approval (#889).
   if (mayRefreshTrust) trustCurrentConfig();
@@ -441,20 +443,20 @@ export async function collectionAdd(pwd: string, globPattern: string, name?: str
 }
 
 /** Inspect leftover index state without materializing model defaults in YAML. */
-function hasIndexedCollectionForRecovery(name: string): boolean {
-  if (store) return hasCollectionIndexState(store.db, name);
+function inspectExistingIndex<T>(inspect: (db: Database) => T): T | undefined {
+  if (store) return inspect(store.db);
   const dbPath = getDbPath();
-  if (!dbPath.startsWith("file:") && !existsSync(dbPath)) return false;
+  if (!dbPath.startsWith("file:") && !existsSync(dbPath)) return undefined;
   const probe = createStore(dbPath, { deferFtsRebuild: true });
   try {
-    return hasCollectionIndexState(probe.db, name);
+    return inspect(probe.db);
   } finally {
     probe.close();
   }
 }
 
 export function collectionRemove(name: string): void {
-  if (!getCollectionFromYaml(name) && !hasIndexedCollectionForRecovery(name)) {
+  if (!getCollectionFromYaml(name) && !inspectExistingIndex(db => hasCollectionIndexState(db, name))) {
     console.error(`${c.yellow}Collection not found: ${name}${c.reset}`);
     console.error(`Run 'qmde collection list' to see available collections.`);
     process.exit(1);
