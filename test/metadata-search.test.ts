@@ -8,6 +8,7 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as yieldToRunner } from "node:timers/promises";
 import {
   createStore,
   type Store,
@@ -39,8 +40,9 @@ beforeEach(() => {
   store = createStore(dbPath);
 });
 
-afterEach(() => {
+afterEach(async () => {
   store.close();
+  await yieldToRunner();
 });
 
 async function insertDoc(
