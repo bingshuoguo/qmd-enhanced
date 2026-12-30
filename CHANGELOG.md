@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- SDK structured search can opt into `requireVectors` to detect an empty vector scope or missing query embedding. Shared `createLlm` instances can suppress caught inference error details with `logErrors: false`.
+
 ## [0.1.2] - 2026-12-27
 
 ### Added

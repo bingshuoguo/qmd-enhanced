@@ -558,6 +558,7 @@ export interface LLM {
 // =============================================================================
 
 export type LlamaCppConfig = {
+  logErrors?: boolean;
   embedModel?: string;
   embedOptions?: RemoteEmbedOptions;
   generateModel?: string;
@@ -716,18 +717,18 @@ async function disposeSequenceThenContext(
   await context.dispose();
 }
 
-async function disposeWithTimeout(resourceName: string, dispose: () => Promise<void>, timeoutMs = 1000): Promise<void> {
+async function disposeWithTimeout(resourceName: string, dispose: () => Promise<void>, logErrors: boolean): Promise<void> {
   const timeoutPromise = new Promise<"timeout">((resolve) => {
-    setTimeout(() => resolve("timeout"), timeoutMs).unref();
+    setTimeout(() => resolve("timeout"), 1000).unref();
   });
 
   try {
     const result = await Promise.race([dispose(), timeoutPromise]);
-    if (result === "timeout") {
+    if (result === "timeout" && logErrors) {
       process.stderr.write(`QMD Warning: timed out disposing ${resourceName}; continuing shutdown.\n`);
     }
   } catch (error) {
-    process.stderr.write(
+    if (logErrors) process.stderr.write(
       `QMD Warning: failed to dispose ${resourceName} (${error instanceof Error ? error.message : String(error)}); continuing shutdown.\n`
     );
   }
@@ -802,6 +803,8 @@ type LlamaCppDisposePlan = {
  * or a direct method call) is visible to the instance's own inactivity timer.
  */
 class LlmResourceLifecycle {
+  constructor(readonly logErrors = true) {}
+
   private _state: LlamaCppLifecycleState = "ready";
   private sessionLeases = 0;
   private operationLeases = 0;
@@ -886,7 +889,7 @@ class LlmResourceLifecycle {
       try {
         await dispose();
       } catch (error) {
-        console.error("Error unloading idle resources:", error);
+        if (this.logErrors) console.error("Error unloading idle resources:", error);
       } finally {
         // A concurrent dispose() owns the terminal state; never reopen it.
         if (this._state === "unloading") this._state = "ready";
@@ -1010,7 +1013,10 @@ export class LlamaCpp implements LLM {
     // See isDarwinMetalMitigationActive() for the runtime check exposed to
     // diagnostics. No constructor-time guard installation is needed.
 
-    this.lifecycle = new LlmResourceLifecycle();
+    if (config.logErrors !== undefined && typeof config.logErrors !== "boolean") {
+      throw new TypeError("logErrors must be boolean");
+    }
+    this.lifecycle = new LlmResourceLifecycle(config.logErrors);
     llmLifecycles.set(this, this.lifecycle);
 
     this.embedModelUri = resolveEmbedModel({ embed: config.embedModel });
@@ -1283,6 +1289,7 @@ export class LlamaCpp implements LLM {
           // diagnostic/probe paths that must not compile llama.cpp.
           build: buildOverride ?? (sourceBuildAllowed ? "auto" : "never"),
           logLevel: LlamaLogLevel.error,
+          ...(!this.lifecycle.logErrors && { logger: () => {} }),
           gpu,
           progressLogs: false,
           skipDownload: !sourceBuildAllowed,
@@ -1295,7 +1302,7 @@ export class LlamaCpp implements LLM {
           // CPU-only prebuilt. Do a fast no-build lookup for an actual CPU
           // binding first; if it does not exist, use the packaged auto/Metal
           // binding and disable model offloading via gpuLayers: 0.
-          if (!cpuForcedPrebuiltFallbackWarningShown) {
+          if (this.lifecycle.logErrors && !cpuForcedPrebuiltFallbackWarningShown) {
             cpuForcedPrebuiltFallbackWarningShown = true;
             process.stderr.write(
               `QMD Warning: CPU-only llama.cpp prebuilt not available (${err instanceof Error ? err.message : String(err)}); using packaged backend with GPU offloading disabled.\n`
@@ -1330,11 +1337,11 @@ export class LlamaCpp implements LLM {
               try {
                 const gpuLlama = await loadLlama(candidate, false, "never");
                 if (gpuLlama.gpu !== false) {
-                  await disposeWithTimeout("CPU llama runtime", () => llama.dispose());
+                  await disposeWithTimeout("CPU llama runtime", () => llama.dispose(), this.lifecycle.logErrors);
                   llama = gpuLlama;
                   break;
                 }
-                await disposeWithTimeout(`${candidate} probe runtime`, () => gpuLlama.dispose());
+                await disposeWithTimeout(`${candidate} probe runtime`, () => gpuLlama.dispose(), this.lifecycle.logErrors);
               } catch {
                 failedGpuInitModes.add(candidate);
               }
@@ -1345,7 +1352,7 @@ export class LlamaCpp implements LLM {
           // Fall back to CPU so qmd still works, and cache the failure to avoid repeated
           // expensive native build/probe attempts in this process.
           failedGpuInitModes.add(gpuMode);
-          process.stderr.write(
+          if (this.lifecycle.logErrors) process.stderr.write(
             `QMD Warning: GPU init failed${gpuMode === "auto" ? "" : ` for QMD_LLAMA_GPU=${gpuMode}`} (${err instanceof Error ? err.message : String(err)}), falling back to CPU.\n`
           );
           llama = await loadCpuCompatibleLlama();
@@ -1636,7 +1643,7 @@ export class LlamaCpp implements LLM {
             // never accepted that option, so the retry repeated identical
             // arguments and the real error was discarded.
             const detail = error instanceof Error ? error.message : String(error);
-            console.warn(
+            if (this.lifecycle.logErrors) console.warn(
               `Reranker unavailable — skipping reranking (${detail}). ` +
               "Use --no-rerank to silence this warning.",
             );
@@ -1759,7 +1766,7 @@ export class LlamaCpp implements LLM {
           model: options.model ?? this.embedModelUri,
         };
       } catch (error) {
-        console.error("Embedding error:", error);
+        if (this.lifecycle.logErrors) console.error("Embedding error:", error);
         return null;
       }
     });
@@ -1806,7 +1813,7 @@ export class LlamaCpp implements LLM {
             this.touchActivity();
             embeddings.push({ embedding: Array.from(embedding.vector), model: options.model ?? this.embedModelUri });
           } catch (err) {
-            console.error("Embedding error for text:", err);
+            if (this.lifecycle.logErrors) console.error("Embedding error for text:", err);
             embeddings.push(null);
           }
         }
@@ -1833,7 +1840,7 @@ export class LlamaCpp implements LLM {
               this.touchActivity();
               results.push({ embedding: Array.from(embedding.vector), model: options.model ?? this.embedModelUri });
             } catch (err) {
-              console.error("Embedding error for text:", err);
+              if (this.lifecycle.logErrors) console.error("Embedding error for text:", err);
               results.push(null);
             }
           }
@@ -1843,7 +1850,7 @@ export class LlamaCpp implements LLM {
 
       return chunkResults.flat();
     } catch (error) {
-      console.error("Batch embedding error:", error);
+      if (this.lifecycle.logErrors) console.error("Batch embedding error:", error);
       return texts.map(() => null);
     }
   }
@@ -2040,18 +2047,18 @@ export class LlamaCpp implements LLM {
     try {
       const { text, meta } = await this.generateQueryExpansionWithMeta(query);
       if (meta.stop_reason !== "eogToken") {
-        console.error(`Query expansion stopped early (${meta.stop_reason}); searching with the original query only.`);
+        if (this.lifecycle.logErrors) console.error(`Query expansion stopped early (${meta.stop_reason}); searching with the original query only.`);
         return [];
       }
       const parsed = parseVhExpansionResponse(text);
       if (parsed.diagnostics.length > 0) {
-        console.error(`Query expansion output is malformed (${parsed.diagnostics[0]!.code}); searching with the original query only.`);
+        if (this.lifecycle.logErrors) console.error(`Query expansion output is malformed (${parsed.diagnostics[0]!.code}); searching with the original query only.`);
         return [];
       }
       const output = parsed.output.map(([type, text]) => ({ type: type as QueryType, text }));
       return includeLexical ? output : output.filter(item => item.type !== "lex");
     } catch (error) {
-      console.error("Structured query expansion failed:", error);
+      if (this.lifecycle.logErrors) console.error("Structured query expansion failed:", error);
       return [];
     }
   }
@@ -2280,28 +2287,28 @@ export class LlamaCpp implements LLM {
     // otherwise-successful CLI output (#368).
     const { embed, rerank } = this.drainContextPools();
     for (const ctx of embed) {
-      await disposeWithTimeout("embedding context", () => ctx.dispose());
+      await disposeWithTimeout("embedding context", () => ctx.dispose(), this.lifecycle.logErrors);
     }
     for (const ctx of rerank) {
-      await disposeWithTimeout("rerank context", () => ctx.dispose());
+      await disposeWithTimeout("rerank context", () => ctx.dispose(), this.lifecycle.logErrors);
     }
 
     if (this.embedModel) {
-      await disposeWithTimeout("embedding model", () => this.embedModel!.dispose());
+      await disposeWithTimeout("embedding model", () => this.embedModel!.dispose(), this.lifecycle.logErrors);
       this.embedModel = null;
       this.embedModelPath = null;
     }
     if (this.generateModel) {
-      await disposeWithTimeout("generation model", () => this.generateModel!.dispose());
+      await disposeWithTimeout("generation model", () => this.generateModel!.dispose(), this.lifecycle.logErrors);
       this.generateModel = null;
     }
     if (this.rerankModel) {
-      await disposeWithTimeout("rerank model", () => this.rerankModel!.dispose());
+      await disposeWithTimeout("rerank model", () => this.rerankModel!.dispose(), this.lifecycle.logErrors);
       this.rerankModel = null;
     }
 
     if (this.llama) {
-      await disposeWithTimeout("llama runtime", () => this.llama!.dispose());
+      await disposeWithTimeout("llama runtime", () => this.llama!.dispose(), this.lifecycle.logErrors);
       this.llama = null;
     }
 

@@ -133,16 +133,27 @@ function knnVecScanner(db: Database, partitioned: boolean, filter?: MetadataFilt
  */
 function scopedEligibleRowsSql(filter?: MetadataFilter, pathPrefix?: string): { sql: string; params: SQLiteValue[] } | undefined {
   const scope = compileDocumentScopeFilter(filter, pathPrefix);
-  if (!scope) return undefined;
+  return scope && activeVectorRowsSql(scope);
+}
+
+function activeVectorRowsSql(scope?: DocumentScopeSql, collections?: string[]) {
   return {
     sql: `
       FROM documents d
-      ${scope.needsMetadataJoin ? "JOIN document_metadata dm ON dm.document_id = d.id" : ""}
+      ${scope?.needsMetadataJoin ? "JOIN document_metadata dm ON dm.document_id = d.id" : ""}
       JOIN ${VEC_COLLECTION_IDS_TABLE} ci ON ci.name = d.collection
       JOIN ${VEC_ROWS_TABLE} vr ON vr.hash = d.hash AND vr.collection_id = ci.id
-      WHERE d.active = 1 AND ${scope.sql}`,
-    params: scope.params,
+      WHERE d.active = 1${scope ? ` AND ${scope.sql}` : ''}
+      ${collections?.length ? `AND d.collection IN (${collections.map(() => '?').join(',')})` : ''}`,
+    params: [...(scope?.params ?? []), ...(collections ?? [])],
   };
+}
+
+export function hasScopedVectors(db: Database, collections?: string[], filter?: MetadataFilter, pathPrefix?: string): boolean {
+  const eligible = activeVectorRowsSql(compileDocumentScopeFilter(filter, pathPrefix), scopedCollectionNames(collections));
+  return !!db.prepare(`SELECT 1 ${eligible.sql}
+    AND EXISTS (SELECT 1 FROM ${VEC_TABLE} v WHERE v.rowid = vr.id AND v.collection_id = vr.collection_id)
+    LIMIT 1`).get(...eligible.params);
 }
 
 /**

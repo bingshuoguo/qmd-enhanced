@@ -179,6 +179,29 @@ const published = await store.search({
 })
 ```
 
+### Detecting a missing vector branch
+
+For structured `queries` with at least one `vec` or `hyde` clause, set
+`requireVectors: true` to reject instead of silently returning a lexical-only
+fusion. `NO_VECTORS` means the requested collection, filter and path scope
+has no active indexed vector rows; this check runs before query inference.
+`EMBEDDING_FAILED` means a requested query embedding was missing or empty.
+Other failures (including `INDEX_INCOMPATIBLE` and cancellation) still reject.
+Partial coverage is allowed. This is not a full `getVectorHealth()` check or
+a guarantee that a vector hit survives the final ranking and score cutoff.
+Omitting the option preserves best-effort search.
+
+If exact lexical fallback is required, call `searchLex()` with the original
+scope and limit after a recoverable failure. A single fused lexical list has
+different scores and a different candidate cap. Handle `searchLex()` errors
+separately from empty results.
+
+Use `createLlm({ models: { embed: localPath }, logErrors: false })` and pass
+the instance to `createStore({ dbPath, llm })` to suppress caught LLM exception
+details and the native llama logger for that instance. The default is `true`.
+This does not sanitize errors returned to the caller, progress warnings or
+independent output from third-party code.
+
 ### Direct Backend Access
 
 ```typescript

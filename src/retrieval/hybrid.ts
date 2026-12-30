@@ -42,7 +42,8 @@ import {
   validateSemanticQuery,
 } from "./fts-search.js";
 import { getLlm } from "../runtime/llm-holder.js";
-import { assertRemoteEmbeddingBoundary } from "./vector-search.js";
+import { assertRemoteEmbeddingBoundary, hasScopedVectors } from "./vector-search.js";
+import { IndexError } from "../core/index-error.js";
 import { formatQueryForEmbedding } from "../core/embedding-contract.js";
 import { extractIntentTerms, INTENT_WEIGHT_CHUNK } from "./snippet.js";
 import { getPublishedDbZhDictSnapshot } from "../storage/fts-index.js";
@@ -710,6 +711,7 @@ export async function vectorSearchQuery(
  */
 export interface StructuredSearchOptions {
   signal?: AbortSignal;
+  requireVectors?: boolean;
   collections?: string[];   // Filter to specific collections (OR match)
   filter?: MetadataFilter;  // metadata filter applied to every retrieval call
   pathPrefix?: string;      // collection-relative path prefix applied to every retrieval call
@@ -794,6 +796,10 @@ export async function structuredSearch(
   // (undefined = all). searchFTS/searchVec merge per-collection results by score,
   // so the RRF weight below boosts the first search, not the first collection.
 
+  if (options?.requireVectors && (!hasVectors || !hasScopedVectors(store.db, collections, filter, pathPrefix))) {
+    throw new IndexError('NO_VECTORS', 'No indexed vectors in the requested scope');
+  }
+
   // Step 1: Run FTS for all lex searches (sync, instant)
   for (const search of searches) {
     if (search.type === 'lex') {
@@ -842,6 +848,9 @@ export async function structuredSearch(
 
       for (let i = 0; i < vecSearches.length; i++) {
         const embedding = embeddings[i]?.embedding;
+        if (options?.requireVectors && !embedding?.length) {
+          throw new IndexError('EMBEDDING_FAILED', 'Missing query embedding');
+        }
         if (!embedding) continue;
 
         const vecResults = await store.searchVec(

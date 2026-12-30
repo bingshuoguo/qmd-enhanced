@@ -304,6 +304,7 @@ export interface SearchOptions {
   query?: string;
   /** Pre-expanded queries (from expandQuery) — skips auto-expansion */
   queries?: ExpandedQuery[];
+  requireVectors?: boolean;
   /** Domain intent hint — steers reranking and snippet/chunk selection */
   intent?: string;
   /** Rerank results using LLM (default: true) */
@@ -373,6 +374,7 @@ export interface ExpandQueryOptions {
  * isolated SQLite indexes share one set of loaded GGUF models in a process.
  */
 export interface SharedLlmOptions {
+  logErrors?: boolean;
   /** Language preset for default embedding model selection ("en" | "zh" | "multi") */
   lang?: LanguagePreset;
   /** Per-role model URIs and remote options (same shape as CollectionConfig["models"]) */
@@ -399,6 +401,7 @@ export function createLlm(options?: SharedLlmOptions): LlamaCpp {
     ? resolveEmbedModel(options.models, options.lang)
     : undefined;
   return new LlamaCpp({
+    logErrors: options?.logErrors,
     embedModel: resolvedEmbedModel,
     embedOptions: options?.models?.embedOptions,
     generateModel: options?.models?.generate,
@@ -949,6 +952,12 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
       if (!opts.query && !opts.queries) {
         throw new Error("search() requires either 'query' or 'queries'");
       }
+      if (opts.requireVectors !== undefined && typeof opts.requireVectors !== 'boolean') {
+        throw new TypeError('requireVectors must be boolean');
+      }
+      if (opts.requireVectors && !opts.queries?.some(item => item.type === 'vec' || item.type === 'hyde')) {
+        throw new TypeError('requireVectors requires a structured vec or hyde query');
+      }
       // Normalize collection/collections
       const collections = [
         ...(opts.collection ? [opts.collection] : []),
@@ -970,6 +979,7 @@ export async function createStore(options: StoreOptions): Promise<QMDStore> {
         // Pre-expanded queries — use structuredSearch
         return structuredSearch(internal, opts.queries, {
           signal: opts.signal,
+          requireVectors: opts.requireVectors,
           collections: collections.length > 0 ? collections : undefined,
           filter,
           pathPrefix: opts.pathPrefix,
